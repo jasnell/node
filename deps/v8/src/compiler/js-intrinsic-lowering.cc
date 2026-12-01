@@ -4,6 +4,8 @@
 
 #include "src/compiler/js-intrinsic-lowering.h"
 
+#include "src/objects/iteration-lock-inl.h"
+
 #include <stack>
 
 #include "js-intrinsic-lowering.h"
@@ -57,6 +59,10 @@ Reduction JSIntrinsicLowering::Reduce(Node* node) {
       return ReduceDeoptimizeNow(node);
     case Runtime::kInlineGeneratorClose:
       return ReduceGeneratorClose(node);
+    case Runtime::kInlineIterationLockAcquire:
+      return ReduceIterationLockUpdate(node, 1);
+    case Runtime::kInlineIterationLockRelease:
+      return ReduceIterationLockUpdate(node, -1);
     case Runtime::kInlineCreateJSGeneratorObject:
       return ReduceCreateJSGeneratorObject(node);
     case Runtime::kInlineAsyncFunctionAwait:
@@ -161,6 +167,57 @@ Reduction JSIntrinsicLowering::ReduceCreateJSGeneratorObject(Node* node) {
                                             frame_state, effect, control);
   ReplaceWithValue(node, create_generator, create_generator);
   return Changed(create_generator);
+}
+
+Reduction JSIntrinsicLowering::ReduceIterationLockUpdate(Node* node,
+                                                         int delta) {
+  // Inline the field update when the iterator is a fresh allocation, so escape
+  // analysis can still remove it (mirrors JSCallReducer's use of
+  // JSCreateArrayIterator for ArrayIteratorPrototypeNext). Anything else is
+  // left alone and lowered to the builtin by JSGenericLowering; the input may
+  // still be reduced to one of these later, which revisits this node.
+  Node* const iterator = NodeProperties::GetValueInput(node, 0);
+  FieldAccess access;
+  switch (iterator->opcode()) {
+    case IrOpcode::kJSCreateArrayIterator:
+      access = AccessBuilder::ForJSArrayIteratorIterationLockCount();
+      break;
+    case IrOpcode::kJSCreateStringIterator:
+      access = AccessBuilder::ForJSStringIteratorIterationLockCount();
+      break;
+    case IrOpcode::kJSCreateCollectionIterator:
+      access = AccessBuilder::ForJSCollectionIteratorIterationLockCount();
+      break;
+    default:
+      return NoChange();
+  }
+  Node* effect = NodeProperties::GetEffectInput(node);
+  Node* const control = NodeProperties::GetControlInput(node);
+  Node* count = effect = graph()->NewNode(simplified()->LoadField(access),
+                                          iterator, effect, control);
+  // Out-of-range counts (saturated, or an unpaired release) deopt to the eager
+  // checkpoint before this intrinsic; the builtin then handles them.
+  Node* max = jsgraph()->ConstantNoHole(kMaxIterationLockCount);
+  Node* in_range =
+      graph()->NewNode(simplified()->NumberLessThan(), count, max);
+  effect = graph()->NewNode(
+      simplified()->CheckIf(DeoptimizeReason::kOverflow, FeedbackSource()),
+      in_range, effect, control);
+  if (delta < 0) {
+    Node* positive = graph()->NewNode(simplified()->NumberLessThan(),
+                                      jsgraph()->ZeroConstant(), count);
+    effect = graph()->NewNode(
+        simplified()->CheckIf(DeoptimizeReason::kOverflow, FeedbackSource()),
+        positive, effect, control);
+  }
+  Node* next = graph()->NewNode(
+      delta > 0 ? simplified()->NumberAdd() : simplified()->NumberSubtract(),
+      count, jsgraph()->OneConstant());
+  Node* const undefined = jsgraph()->UndefinedConstant();
+  ReplaceWithValue(node, undefined, node);
+  NodeProperties::RemoveType(node);
+  return Change(node, simplified()->StoreField(access), iterator, next, effect,
+                control);
 }
 
 Reduction JSIntrinsicLowering::ReduceGeneratorClose(Node* node) {

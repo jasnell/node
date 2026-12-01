@@ -16,6 +16,8 @@
 #include "src/heap/factory-inl.h"
 #include "src/objects/oddball.h"
 
+#include "src/objects/iteration-lock-inl.h"
+
 namespace v8 {
 namespace internal {
 
@@ -179,9 +181,14 @@ void IteratorBuiltinsAssembler::Iterate(
   Label done(this), early_break(this);
 
   IteratorRecord iterator_record = GetIterator(context, iterable, iterable_fn);
+  // Iterator transfer prototype: hold the iteration lock while consuming.
+  CallBuiltin(Builtin::kIterationLockAcquire, context, iterator_record.object);
 
   Label if_exception(this, Label::kDeferred);
   TVARIABLE(Object, var_exception);
+  // Exceptions from next(), the result's value, or return(): release only.
+  Label if_release_exception(this, Label::kDeferred);
+  TVARIABLE(Object, var_release_exception);
 
   Label loop_start(this, merged_variables);
   Goto(&loop_start);
@@ -190,8 +197,14 @@ void IteratorBuiltinsAssembler::Iterate(
   {
     GotoIfNot(condition(), &early_break);
 
-    TNode<JSReceiver> next = IteratorStep(context, iterator_record, &done);
-    TNode<Object> next_value = IteratorValue(context, next);
+    TNode<JSReceiver> next;
+    TNode<Object> next_value;
+    {
+      compiler::ScopedExceptionHandler handler(this, &if_release_exception,
+                                               &var_release_exception);
+      next = IteratorStep(context, iterator_record, &done);
+      next_value = IteratorValue(context, next);
+    }
 
     {
       compiler::ScopedExceptionHandler handler(this, &if_exception,
@@ -204,7 +217,11 @@ void IteratorBuiltinsAssembler::Iterate(
 
   if (early_break.is_used()) {
     BIND(&early_break);
-    IteratorClose(context, iterator_record);
+    {
+      compiler::ScopedExceptionHandler handler(this, &if_release_exception,
+                                               &var_release_exception);
+      IteratorClose(context, iterator_record);
+    }
     Goto(&done);
   }
 
@@ -213,12 +230,27 @@ void IteratorBuiltinsAssembler::Iterate(
     TNode<HeapObject> message = GetPendingMessage();
     SetPendingMessage(TheHoleConstant());
     IteratorCloseOnException(context, iterator_record.object);
+    // Release after return() has run.
+    CallBuiltin(Builtin::kIterationLockRelease, context,
+                iterator_record.object);
     CallRuntime(Runtime::kReThrowWithMessage, context, var_exception.value(),
                 message);
     Unreachable();
   }
 
+  if (if_release_exception.is_used()) {
+    BIND(&if_release_exception);
+    TNode<HeapObject> message = GetPendingMessage();
+    SetPendingMessage(TheHoleConstant());
+    CallBuiltin(Builtin::kIterationLockRelease, context,
+                iterator_record.object);
+    CallRuntime(Runtime::kReThrowWithMessage, context,
+                var_release_exception.value(), message);
+    Unreachable();
+  }
+
   BIND(&done);
+  CallBuiltin(Builtin::kIterationLockRelease, context, iterator_record.object);
 }
 
 TNode<JSArray> IteratorBuiltinsAssembler::IterableToList(
@@ -656,6 +688,86 @@ TF_BUILTIN(IterableToFixedArrayWithSymbolLookupSlow,
   TNode<Object> iterator_fn = GetIteratorMethod(context, iterable);
   TailCallBuiltin(Builtin::kIterableToFixedArray, context, iterable,
                   iterator_fn);
+}
+
+
+// Iterator transfer prototype: [[IterationLockCount]] fast paths. Array
+// iterators and generators keep the count in a real field; everything else
+// goes to the runtime, which uses a side table.
+class IterationLockAssembler : public CodeStubAssembler {
+ public:
+  explicit IterationLockAssembler(compiler::CodeAssemblerState* state)
+      : CodeStubAssembler(state) {}
+
+  void Generate(TNode<Object> iterator, TNode<Context> context, int delta,
+                Runtime::FunctionId runtime) {
+    Label slow(this), done(this), array_iterator(this), generator(this),
+        two_field(this), helper(this);
+    GotoIf(TaggedIsSmi(iterator), &done);
+    TNode<HeapObject> object = CAST(iterator);
+    TNode<Uint16T> type = LoadInstanceType(object);
+    GotoIf(InstanceTypeEqual(type, JS_ARRAY_ITERATOR_TYPE), &array_iterator);
+    GotoIf(IsInRange(type, FIRST_JS_GENERATOR_OBJECT_TYPE,
+                     LAST_JS_GENERATOR_OBJECT_TYPE),
+           &generator);
+    GotoIf(InstanceTypeEqual(type, JS_STRING_ITERATOR_TYPE), &two_field);
+    GotoIf(IsInRange(type, FIRST_JS_COLLECTION_ITERATOR_TYPE,
+                     LAST_JS_COLLECTION_ITERATOR_TYPE),
+           &two_field);
+    GotoIf(IsInRange(type, FIRST_JS_ITERATOR_HELPER_TYPE,
+                     LAST_JS_ITERATOR_HELPER_TYPE),
+           &helper);
+    // Async-from-sync wrappers lock their sync iterator; the runtime unwraps.
+    GotoIf(InstanceTypeEqual(type, JS_ASYNC_FROM_SYNC_ITERATOR_TYPE), &slow);
+    // Nothing else can be transferred, so its lock is a no-op.
+    Goto(&done);
+
+    BIND(&array_iterator);
+    Update(object, offsetof(JSArrayIterator, iteration_lock_count_), delta,
+           &slow);
+    BIND(&generator);
+    Update(object, offsetof(JSGeneratorObject, iteration_lock_count_), delta,
+           &slow);
+    BIND(&two_field);
+    static_assert(offsetof(JSStringIterator, iteration_lock_count_) ==
+                  offsetof(JSCollectionIterator, iteration_lock_count_));
+    Update(object, offsetof(JSStringIterator, iteration_lock_count_), delta,
+           &slow);
+    BIND(&helper);
+    Update(object, offsetof(JSIteratorHelper, iteration_lock_count_), delta,
+           &slow);
+
+    BIND(&done);
+    Return(UndefinedConstant());
+
+    BIND(&slow);
+    TailCallRuntime(runtime, context, iterator);
+  }
+
+ private:
+  void Update(TNode<HeapObject> object, int offset, int delta, Label* slow) {
+    TNode<Smi> count = LoadObjectField<Smi>(object, offset);
+    // Saturated counts never change again.
+    GotoIf(SmiEqual(count, SmiConstant(kMaxIterationLockCount)), slow);
+    // A zero count on release would be an unpaired release; the runtime
+    // CHECKs it.
+    if (delta < 0) GotoIf(SmiEqual(count, SmiConstant(0)), slow);
+    StoreObjectFieldNoWriteBarrier(object, offset,
+                                   SmiAdd(count, SmiConstant(delta)));
+    Return(UndefinedConstant());
+  }
+};
+
+TF_BUILTIN(IterationLockAcquire, IterationLockAssembler) {
+  Generate(Parameter<Object>(Descriptor::kIterator),
+           Parameter<Context>(Descriptor::kContext), 1,
+           Runtime::kIterationLockAcquire);
+}
+
+TF_BUILTIN(IterationLockRelease, IterationLockAssembler) {
+  Generate(Parameter<Object>(Descriptor::kIterator),
+           Parameter<Context>(Descriptor::kContext), -1,
+           Runtime::kIterationLockRelease);
 }
 
 #include "src/codegen/undef-code-stub-assembler-macros.inc"

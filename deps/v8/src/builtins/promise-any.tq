@@ -361,6 +361,7 @@ transitioning javascript builtin PromiseAny(
     // 6. IfAbruptRejectPromise(iteratorRecord, promiseCapability).
     // (catch below)
     const iteratorRecord = iterator::GetIterator(iterable);
+    IterationLockAcquire(iteratorRecord.object);
 
     // 7. Let result be PerformPromiseAny(iteratorRecord, C,
     // promiseCapability).
@@ -375,10 +376,22 @@ transitioning javascript builtin PromiseAny(
     // [Iterator closing handled by PerformPromiseAny]
 
     // 9. Return Completion(result).
-    return PerformPromiseAny(
-        nativeContext, iteratorRecord, constructor, capability,
-        promiseResolveFunction)
-        otherwise Reject;
+    let result: JSAny;
+    try {
+      result = PerformPromiseAny(
+          nativeContext, iteratorRecord, constructor, capability,
+          promiseResolveFunction)
+          otherwise ReleaseAndReject;
+    } catch (e, _message) deferred {
+      // Runs after PerformPromiseAny's IteratorCloseOnException.
+      IterationLockRelease(iteratorRecord.object);
+      goto Reject(e);
+    } label ReleaseAndReject(e: JSAny) deferred {
+      IterationLockRelease(iteratorRecord.object);
+      goto Reject(e);
+    }
+    IterationLockRelease(iteratorRecord.object);
+    return result;
   } catch (e, _message) deferred {
     goto Reject(e);
   } label Reject(e: JSAny) deferred {

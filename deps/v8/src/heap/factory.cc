@@ -4,6 +4,8 @@
 
 #include "src/heap/factory.h"
 
+#include "src/objects/iteration-lock-inl.h"
+
 #include <algorithm>  // For copy
 #include <bit>
 #include <memory>     // For shared_ptr<>
@@ -1581,6 +1583,8 @@ DirectHandle<JSStringIterator> Factory::NewJSStringIterator(
   Tagged<JSStringIterator> raw = *iterator;
   raw->set_string(*flat_string);
   raw->set_index(0);
+  SetIterationLockCountAt(raw, IterationLockCountOffset(JS_STRING_ITERATOR_TYPE),
+                          0);
   return iterator;
 }
 

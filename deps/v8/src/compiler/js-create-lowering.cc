@@ -446,6 +446,8 @@ Reduction JSCreateLowering::ReduceJSCreateGeneratorObject(Node* node) {
     a.Store(AccessBuilder::ForJSGeneratorObjectParametersAndRegisters(),
             parameters_and_registers);
     a.Store(AccessBuilder::ForJSGeneratorObjectYieldedValue(), undefined);
+    a.Store(AccessBuilder::ForJSGeneratorObjectIterationLockCount(),
+            jsgraph()->ZeroConstant());
 
     if (initial_map.instance_type() == JS_ASYNC_GENERATOR_OBJECT_TYPE) {
       a.Store(AccessBuilder::ForJSAsyncGeneratorObjectQueue(), undefined);
@@ -775,6 +777,8 @@ Reduction JSCreateLowering::ReduceJSCreateArrayIterator(Node* node) {
           jsgraph()->ZeroConstant());
   a.Store(AccessBuilder::ForJSArrayIteratorKind(),
           jsgraph()->ConstantNoHole(static_cast<int>(p.kind())));
+  a.Store(AccessBuilder::ForJSArrayIteratorIterationLockCount(),
+          jsgraph()->ZeroConstant());
   RelaxControls(node);
   a.FinishAndChange(node);
   return Changed(node);
@@ -823,6 +827,8 @@ Reduction JSCreateLowering::ReduceJSCreateAsyncFunctionObject(Node* node) {
           parameters_and_registers);
   a.Store(AccessBuilder::ForJSGeneratorObjectYieldedValue(),
           jsgraph()->UndefinedConstant());
+  a.Store(AccessBuilder::ForJSGeneratorObjectIterationLockCount(),
+          jsgraph()->ZeroConstant());
 
   a.Store(AccessBuilder::ForJSAsyncFunctionObjectPromise(), promise);
   // Initialize await closure fields to undefined. Closures are lazily
@@ -895,6 +901,8 @@ Reduction JSCreateLowering::ReduceJSCreateCollectionIterator(Node* node) {
           jsgraph()->EmptyFixedArrayConstant());
   a.Store(AccessBuilder::ForJSCollectionIteratorTable(), table);
   a.Store(AccessBuilder::ForJSCollectionIteratorIndex(),
+          jsgraph()->ZeroConstant());
+  a.Store(AccessBuilder::ForJSCollectionIteratorIterationLockCount(),
           jsgraph()->ZeroConstant());
   RelaxControls(node);
   a.FinishAndChange(node);
@@ -1063,6 +1071,8 @@ Reduction JSCreateLowering::ReduceJSCreateStringIterator(Node* node) {
           jsgraph()->EmptyFixedArrayConstant());
   a.Store(AccessBuilder::ForJSStringIteratorString(), string);
   a.Store(AccessBuilder::ForJSStringIteratorIndex(), jsgraph()->SmiConstant(0));
+  a.Store(AccessBuilder::ForJSStringIteratorIterationLockCount(),
+          jsgraph()->SmiConstant(0));
   static_assert(JSIteratorResult::kSize == 5 * kTaggedSize);
   a.FinishAndChange(node);
   return Changed(node);

@@ -36,10 +36,12 @@ transitioning builtin GroupByGeneric(
   // 4. Let iteratorRecord be ? GetIterator(items, sync).
   const fastIteratorResultMap = GetIteratorResultMap();
   const iteratorRecord = iterator::GetIterator(items);
+  IterationLockAcquire(iteratorRecord.object);
 
   // 5. Let k be 0.
   let k: Number = 0;
 
+  try {
   // 6. Repeat,
   while (true) {
     // a. If k ≥ 2^53 - 1, then
@@ -62,6 +64,7 @@ transitioning builtin GroupByGeneric(
     }
     // c. If next is false, then
     label NextIsFalse {
+      IterationLockRelease(iteratorRecord.object);
       // i. Return groups.
       return groups;
     }
@@ -86,6 +89,11 @@ transitioning builtin GroupByGeneric(
 
     // j. Set k to k + 1.
     k += 1;
+  }
+  } catch (e, message) {
+    // Runs after any IteratorClose above, so return() sees the lock held.
+    IterationLockRelease(iteratorRecord.object);
+    ReThrowWithMessage(context, e, message);
   }
 
   unreachable;

@@ -6072,7 +6072,9 @@ struct VirtualJSArrayIteratorShape : VirtualJSObjectShape {
     vobj::FieldConstness::kConstAfterInit)                                    \
   V(next_index, offsetof(T, next_index_), vobj::FieldType::kTagged)           \
   V(kind, offsetof(T, kind_), vobj::FieldType::kTagged,                       \
-    vobj::FieldConstness::kConstAfterInit)
+    vobj::FieldConstness::kConstAfterInit)                                    \
+  V(iteration_lock_count, offsetof(T, iteration_lock_count_),                 \
+    vobj::FieldType::kTagged)
   DEF_SHAPE(VirtualJSObjectShape, FIELD_LIST);
 #undef FIELD_LIST
 };
@@ -6081,7 +6083,9 @@ struct VirtualJSStringIteratorShape : VirtualJSObjectShape {
   using T = JSStringIterator;
 #define FIELD_LIST(V)                                       \
   V(string, offsetof(T, string_), vobj::FieldType::kTagged) \
-  V(index, offsetof(T, index_), vobj::FieldType::kTagged)
+  V(index, offsetof(T, index_), vobj::FieldType::kTagged)   \
+  V(iteration_lock_count, offsetof(T, iteration_lock_count_), \
+    vobj::FieldType::kTagged)
   DEF_SHAPE(VirtualJSObjectShape, FIELD_LIST);
 #undef FIELD_LIST
 };
@@ -6090,7 +6094,9 @@ struct VirtualJSMapIteratorShape : VirtualJSObjectShape {
   using T = JSCollectionIterator;
 #define FIELD_LIST(V)                                     \
   V(table, offsetof(T, table_), vobj::FieldType::kTagged) \
-  V(index, offsetof(T, index_), vobj::FieldType::kTagged)
+  V(index, offsetof(T, index_), vobj::FieldType::kTagged) \
+  V(iteration_lock_count, offsetof(T, iteration_lock_count_), \
+    vobj::FieldType::kTagged)
   DEF_SHAPE(VirtualJSObjectShape, FIELD_LIST);
 #undef FIELD_LIST
 };
@@ -6134,7 +6140,9 @@ struct VirtualJSGeneratorObjectShape : VirtualJSObjectShape {
   V(continuation, offsetof(T, continuation_), vobj::FieldType::kTagged) \
   V(parameters_and_registers, offsetof(T, parameters_and_registers_),   \
     vobj::FieldType::kTagged)                                           \
-  V(yielded_value, offsetof(T, yielded_value_), vobj::FieldType::kTagged)
+  V(yielded_value, offsetof(T, yielded_value_), vobj::FieldType::kTagged) \
+  V(iteration_lock_count, offsetof(T, iteration_lock_count_),           \
+    vobj::FieldType::kTagged)
 
   DEF_SHAPE(VirtualJSObjectShape, FIELD_LIST);
 #undef FIELD_LIST
@@ -6163,6 +6171,8 @@ struct VirtualJSAsyncFunctionObjectShape : VirtualJSObjectShape {
   V(parameters_and_registers, offsetof(T, parameters_and_registers_),     \
     vobj::FieldType::kTagged)                                             \
   V(yielded_value, offsetof(T, yielded_value_), vobj::FieldType::kTagged) \
+  V(iteration_lock_count, offsetof(T, iteration_lock_count_),             \
+    vobj::FieldType::kTagged)                                             \
   V(promise, offsetof(T, promise_), vobj::FieldType::kTagged)             \
   V(await_resolve_closure, offsetof(T, await_resolve_closure_),           \
     vobj::FieldType::kTagged)                                             \

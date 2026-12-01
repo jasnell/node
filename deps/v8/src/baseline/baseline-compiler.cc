@@ -1860,6 +1860,16 @@ void BaselineCompiler::VisitInvokeIntrinsic() {
   }
 }
 
+void BaselineCompiler::VisitIntrinsicIterationLockAcquire(
+    interpreter::RegisterList args) {
+  CallBuiltin<Builtin::kIterationLockAcquire>(args);
+}
+
+void BaselineCompiler::VisitIntrinsicIterationLockRelease(
+    interpreter::RegisterList args) {
+  CallBuiltin<Builtin::kIterationLockRelease>(args);
+}
+
 void BaselineCompiler::VisitIntrinsicCopyDataProperties(
     interpreter::RegisterList args) {
   CallBuiltin<Builtin::kCopyDataProperties>(args);

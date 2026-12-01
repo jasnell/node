@@ -418,6 +418,19 @@ FieldAccess AccessBuilder::ForJSGeneratorObjectInputOrDebugPos() {
 }
 
 // static
+FieldAccess AccessBuilder::ForJSGeneratorObjectIterationLockCount() {
+  FieldAccess access = {kTaggedBase,
+                        offsetof(JSGeneratorObject, iteration_lock_count_),
+                        Handle<Name>(),
+                        OptionalMapRef(),
+                        Type::UnsignedSmall(),
+                        MachineType::TaggedSigned(),
+                        kNoWriteBarrier,
+                        "JSGeneratorObjectIterationLockCount"};
+  return access;
+}
+
+// static
 FieldAccess AccessBuilder::ForJSGeneratorObjectParametersAndRegisters() {
   FieldAccess access = {kTaggedBase,
                         offsetof(JSGeneratorObject, parameters_and_registers_),
@@ -1136,6 +1149,45 @@ FieldAccess AccessBuilder::ForJSArrayIteratorNextIndex() {
                         MachineType::AnyTagged(),
                         kFullWriteBarrier,
                         "JSArrayIteratorNextIndex"};
+  return access;
+}
+
+// static
+FieldAccess AccessBuilder::ForJSArrayIteratorIterationLockCount() {
+  FieldAccess access = {kTaggedBase,
+                        offsetof(JSArrayIterator, iteration_lock_count_),
+                        Handle<Name>(),
+                        OptionalMapRef(),
+                        Type::UnsignedSmall(),
+                        MachineType::TaggedSigned(),
+                        kNoWriteBarrier,
+                        "JSArrayIteratorIterationLockCount"};
+  return access;
+}
+
+// static
+FieldAccess AccessBuilder::ForJSStringIteratorIterationLockCount() {
+  FieldAccess access = {kTaggedBase,
+                        offsetof(JSStringIterator, iteration_lock_count_),
+                        Handle<Name>(),
+                        OptionalMapRef(),
+                        Type::UnsignedSmall(),
+                        MachineType::TaggedSigned(),
+                        kNoWriteBarrier,
+                        "JSStringIteratorIterationLockCount"};
+  return access;
+}
+
+// static
+FieldAccess AccessBuilder::ForJSCollectionIteratorIterationLockCount() {
+  FieldAccess access = {kTaggedBase,
+                        offsetof(JSCollectionIterator, iteration_lock_count_),
+                        Handle<Name>(),
+                        OptionalMapRef(),
+                        Type::UnsignedSmall(),
+                        MachineType::TaggedSigned(),
+                        kNoWriteBarrier,
+                        "JSCollectionIteratorIterationLockCount"};
   return access;
 }
 

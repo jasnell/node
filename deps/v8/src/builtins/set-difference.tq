@@ -116,15 +116,17 @@ transitioning javascript builtin SetPrototypeDifference(
       // a. Let keysIter be ? GetKeysIterator(otherRec).
       let keysIter =
           GetKeysIterator(otherRec.object, UnsafeCast<Callable>(otherRec.keys));
+      IterationLockAcquire(keysIter.object);
 
       // b. Let next be true.
       let nextRecord: JSReceiver;
 
+      try {
       // c. Repeat, while next is not false,
       while (true) {
         // i. Set next to ? IteratorStep(keysIter).
         nextRecord = iterator::IteratorStep(keysIter, fastIteratorResultMap)
-            otherwise Done;
+            otherwise KeysDone;
         // ii. If next is not false, then
         //   1. Let nextValue be ? IteratorValue(next).
         let nextValue =
@@ -140,6 +142,14 @@ transitioning javascript builtin SetPrototypeDifference(
           numberOfElements = DeleteFromSetTable(resultSetData, nextValue)
               otherwise unreachable;
         }
+      }
+      } catch (e, message) {
+        // Runs after any IteratorClose above, so return() sees the lock held.
+        IterationLockRelease(keysIter.object);
+        ReThrowWithMessage(context, e, message);
+      } label KeysDone {
+        IterationLockRelease(keysIter.object);
+        goto Done;
       }
     }
   } label Done {

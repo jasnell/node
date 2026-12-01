@@ -36,6 +36,7 @@ V8_OBJECT class JSCollectionIterator : public JSObject {
  public:
   TaggedMember<Object> table_;
   TaggedMember<Object> index_;
+  TaggedMember<Smi> iteration_lock_count_;
 } V8_OBJECT_END;
 
 inline constexpr int JSCollectionIterator::kHeaderSize =

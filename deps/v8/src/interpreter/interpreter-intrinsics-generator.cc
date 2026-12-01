@@ -204,6 +204,20 @@ TNode<Object> IntrinsicsGenerator::CreateJSGeneratorObject(
                                 arg_count);
 }
 
+TNode<Object> IntrinsicsGenerator::IterationLockAcquire(
+    const InterpreterAssembler::RegListNodePair& args, TNode<Context> context,
+    int arg_count) {
+  return IntrinsicAsBuiltinCall(args, context, Builtin::kIterationLockAcquire,
+                                arg_count);
+}
+
+TNode<Object> IntrinsicsGenerator::IterationLockRelease(
+    const InterpreterAssembler::RegListNodePair& args, TNode<Context> context,
+    int arg_count) {
+  return IntrinsicAsBuiltinCall(args, context, Builtin::kIterationLockRelease,
+                                arg_count);
+}
+
 TNode<Object> IntrinsicsGenerator::GeneratorGetResumeMode(
     const InterpreterAssembler::RegListNodePair& args, TNode<Context> context,
     int arg_count) {

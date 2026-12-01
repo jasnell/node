@@ -83,6 +83,7 @@ V8_OBJECT class JSIteratorHelper : public JSObject {
  public:
   // SmiTagged<JSIteratorHelperState>.
   TaggedMember<Smi> state_ V8_TQ_TYPE(SmiTagged<JSIteratorHelperState>);
+  TaggedMember<Smi> iteration_lock_count_;
 } V8_OBJECT_END;
 
 // The superclass of iterator helpers that have a single underlying iterator.

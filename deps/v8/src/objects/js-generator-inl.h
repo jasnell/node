@@ -77,6 +77,13 @@ void JSGeneratorObject::set_input_or_debug_pos(Tagged<Object> value,
   input_or_debug_pos_.store(this, value, mode);
 }
 
+int JSGeneratorObject::iteration_lock_count() const {
+  return iteration_lock_count_.load().value();
+}
+void JSGeneratorObject::set_iteration_lock_count(int value) {
+  iteration_lock_count_.store(this, Smi::FromInt(value));
+}
+
 int JSGeneratorObject::resume_mode() const {
   return resume_mode_.load().value();
 }

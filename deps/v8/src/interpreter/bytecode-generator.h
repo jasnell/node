@@ -373,6 +373,12 @@ class BytecodeGenerator final : public AstVisitor<BytecodeGenerator> {
 
   void BuildFinalizeIteration(IteratorRecord iterator, Register done,
                               Register iteration_continuation_token);
+  // Iterator transfer prototype: [[IterationLockCount]] acquire/release.
+  void BuildIterationLockAcquire(IteratorRecord iterator);
+  void BuildIterationLockRelease(IteratorRecord iterator);
+  void BuildFinalizeIterationAndReleaseLock(
+      IteratorRecord iterator, Register done,
+      Register iteration_continuation_token);
 
   void BuildGetIterator(IteratorType hint);
 

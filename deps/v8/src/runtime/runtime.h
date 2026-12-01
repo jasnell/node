@@ -236,7 +236,9 @@ constexpr bool CanTriggerGC(T... properties) {
   I(CreateJSGeneratorObject, 2, 1)         \
   I(GeneratorClose, 1, 1)                  \
   F(GeneratorGetFunction, 1, 1)            \
-  I(GeneratorGetResumeMode, 1, 1)
+  I(GeneratorGetResumeMode, 1, 1)          \
+  I(IterationLockAcquire, 1, 1)            \
+  I(IterationLockRelease, 1, 1)
 
 #ifdef V8_INTL_SUPPORT
 #define FOR_EACH_INTRINSIC_INTL(F, I) \

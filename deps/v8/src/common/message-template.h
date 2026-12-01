@@ -123,6 +123,9 @@ namespace internal {
     "First argument to % must not be a regular expression")                    \
   T(FunctionBind, "Bind must be called on a function")                         \
   T(GeneratorRunning, "Generator is already running")                          \
+  T(IteratorTransferActive, "Cannot transfer an active iterator")              \
+  T(IteratorTransferLocked, "Cannot transfer a locked iterator")               \
+  T(IteratorTransferUnsupported, "Iterator does not support transfer")         \
   T(IllegalInvocation, "Illegal invocation")                                   \
   T(ImmutablePrototypeSet,                                                     \
     "Immutable prototype object '%' cannot have their prototype set")          \

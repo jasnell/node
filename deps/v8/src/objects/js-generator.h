@@ -66,6 +66,10 @@ V8_OBJECT class JSGeneratorObject : public JSObject {
   inline bool is_executing() const;
   inline bool is_suspended() const;
 
+  // Iterator transfer prototype: [[IterationLockCount]].
+  inline int iteration_lock_count() const;
+  inline void set_iteration_lock_count(int value);
+
   // For suspended generators: the source position at which the generator
   // is suspended.
   int source_position() const;
@@ -88,6 +92,7 @@ V8_OBJECT class JSGeneratorObject : public JSObject {
   TaggedMember<Smi> continuation_;
   TaggedMember<FixedArray> parameters_and_registers_;
   TaggedMember<JSAny> yielded_value_;
+  TaggedMember<Smi> iteration_lock_count_;
 } V8_OBJECT_END;
 
 V8_OBJECT class JSAsyncFunctionObject final : public JSGeneratorObject {

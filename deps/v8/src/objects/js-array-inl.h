@@ -117,6 +117,14 @@ void JSArrayIterator::set_kind(IterationKind kind) {
   set_raw_kind(static_cast<int>(kind));
 }
 
+int JSArrayIterator::iteration_lock_count() const {
+  return iteration_lock_count_.load().value();
+}
+
+void JSArrayIterator::set_iteration_lock_count(int value) {
+  iteration_lock_count_.store(this, Smi::FromInt(value));
+}
+
 }  // namespace internal
 }  // namespace v8
 

@@ -1468,6 +1468,9 @@ TF_BUILTIN(CreateGeneratorObject, ObjectBuiltinsAssembler) {
       result, offsetof(JSGeneratorObject, continuation_), executing);
   StoreObjectFieldNoWriteBarrier(
       result, offsetof(JSGeneratorObject, yielded_value_), UndefinedConstant());
+  StoreObjectFieldNoWriteBarrier(
+      result, offsetof(JSGeneratorObject, iteration_lock_count_),
+      SmiConstant(0));
   GotoIfNot(InstanceTypeEqual(LoadMapInstanceType(map),
                               JS_ASYNC_GENERATOR_OBJECT_TYPE),
             &done);

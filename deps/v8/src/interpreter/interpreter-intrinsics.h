@@ -31,7 +31,9 @@ namespace interpreter {
     copy_data_properties_with_excluded_properties_on_stack, -1)        \
   V(CreateIterResultObject, create_iter_result_object, 2)              \
   V(GeneratorYieldResult, generator_yield_result, 2)                   \
-  V(CreateAsyncFromSyncIterator, create_async_from_sync_iterator, 1)
+  V(CreateAsyncFromSyncIterator, create_async_from_sync_iterator, 1)   \
+  V(IterationLockAcquire, iteration_lock_acquire, 1)                   \
+  V(IterationLockRelease, iteration_lock_release, 1)
 
 class IntrinsicsHelper {
  public:

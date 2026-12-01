@@ -134,6 +134,7 @@ inline void CloseFreshArrayIterator(Isolate* isolate,
   iterator->set_iterated_object(*iterated_object);
   iterator->set_next_index(*next_index_obj);
   iterator->set_kind(IterationKind::kValues);
+  iterator->set_iteration_lock_count(0);
   IteratorClose(isolate, iterator);
 }
 

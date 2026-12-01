@@ -196,6 +196,18 @@ macro GetIteratorRecordFromArrayFromAsyncIterableResolveContext(
   return iterator::IteratorRecord{object: iterator, next: nextMethod};
 }
 
+// Iterator transfer prototype: the iteration lock acquired in ArrayFromAsync
+// is released exactly once, when the operation reaches a terminal state
+// (outer promise resolved or rejected).
+macro ReleaseArrayFromAsyncIterationLock(
+    context: ArrayFromAsyncIterableResolveContext): void {
+  const iterator = *ContextSlot(
+      context,
+      ArrayFromAsyncIterableResolveContextSlots::
+          kArrayFromAsyncIterableResolveIteratorSlot);
+  IterationLockRelease(iterator);
+}
+
 transitioning macro CreateArrayFromIterableAsynchronously(
     context: ArrayFromAsyncIterableResolveContext): JSAny {
   try {
@@ -329,13 +341,9 @@ transitioning macro CreateArrayFromIterableAsynchronously(
       } else if (
           resumeState.step == ArrayFromAsyncLabels::kDoneAndResolvePromise) {
         array::SetPropertyLength(arr, resumeState.index);
-        const promise = *ContextSlot(
-            context,
-            ArrayFromAsyncIterableResolveContextSlots::
-                kArrayFromAsyncIterableResolvePromiseSlot);
-
-        promise::ResolvePromise(promise, arr);
-        return Undefined;
+        // Resolve outside the try so that an exception there cannot reach
+        // the catch below and release the lock a second time.
+        goto ReleaseAndResolve(arr);
       } else if (
           resumeState.step == ArrayFromAsyncLabels::kCloseAsyncIterator) {
         resumeState.step = ArrayFromAsyncLabels::kRejectPromise;
@@ -350,13 +358,8 @@ transitioning macro CreateArrayFromIterableAsynchronously(
           // Do nothing so the codeflow continues to the kRejectPromise label.
         }
       } else if (resumeState.step == ArrayFromAsyncLabels::kRejectPromise) {
-        return RejectArrayFromAsyncPromise<
-            ArrayFromAsyncIterableResolveContext>(
-            context,
-            ArrayFromAsyncIterableResolveContextSlots::
-                kArrayFromAsyncIterableResolveErrorSlot,
-            ArrayFromAsyncIterableResolveContextSlots::
-                kArrayFromAsyncIterableResolvePromiseSlot);
+        // Terminal state (after any async iterator close has completed).
+        goto ReleaseAndReject;
       }
     }
   } catch (e, _message) {
@@ -370,7 +373,12 @@ transitioning macro CreateArrayFromIterableAsynchronously(
     try {
       ArrayFromAsyncAsyncIteratorCloseOnException(iteratorRecord)
           otherwise RejectPromise;
+      // Either return() is being awaited (the lock is released later in
+      // the kRejectPromise state), or it threw and
+      // ArrayFromAsyncAsyncIteratorCloseOnException already released it.
     } label RejectPromise {
+      // No return() method: terminal state.
+      ReleaseArrayFromAsyncIterationLock(context);
       return RejectArrayFromAsyncPromise<ArrayFromAsyncIterableResolveContext>(
           context,
           ArrayFromAsyncIterableResolveContextSlots::
@@ -378,6 +386,22 @@ transitioning macro CreateArrayFromIterableAsynchronously(
           ArrayFromAsyncIterableResolveContextSlots::
               kArrayFromAsyncIterableResolvePromiseSlot);
     }
+  } label ReleaseAndResolve(result: JSReceiver) {
+    ReleaseArrayFromAsyncIterationLock(context);
+    const promise = *ContextSlot(
+        context,
+        ArrayFromAsyncIterableResolveContextSlots::
+            kArrayFromAsyncIterableResolvePromiseSlot);
+    promise::ResolvePromise(promise, result);
+    return Undefined;
+  } label ReleaseAndReject {
+    ReleaseArrayFromAsyncIterationLock(context);
+    return RejectArrayFromAsyncPromise<ArrayFromAsyncIterableResolveContext>(
+        context,
+        ArrayFromAsyncIterableResolveContextSlots::
+            kArrayFromAsyncIterableResolveErrorSlot,
+        ArrayFromAsyncIterableResolveContextSlots::
+            kArrayFromAsyncIterableResolvePromiseSlot);
   }
   return Undefined;
 }
@@ -460,6 +484,10 @@ transitioning macro ArrayFromAsyncAsyncIteratorCloseOnException(
     ArrayFromAsyncIterableAwaitPoint(context, step, innerResult);
   } catch (_e, _message) {
     // Swallow the exception.
+    // No await was scheduled, so the state machine will not resume for this
+    // iterator: treat this as terminal and release the iteration lock here
+    // (after the return() attempt).
+    IterationLockRelease(iterator.object);
   }
 
   // (5. If completion.[[Type]] is throw) return Completion(completion).
@@ -918,20 +946,31 @@ transitioning javascript builtin ArrayFromAsync(
         iterator::GetIterator(items, usingAsyncIterator) :
         iterator::GetIteratorRecordAfterCreateAsyncFromSyncIterator(
             context, iterator::GetIterator(items, usingSyncIterator));
+    // Released by CreateArrayFromIterableAsynchronously when the operation
+    // reaches a terminal state. For the sync-iterable case this locks the
+    // JSAsyncFromSyncIterator wrapper (the runtime unwraps it).
+    IterationLockAcquire(iteratorRecord.object);
 
     let arr: JSReceiver;
-    //  h. If iteratorRecord is not undefined, then
-    typeswitch (c) {
-      case (c: Constructor): {
-        //  i. If IsConstructor(C) is true, then
-        //    1. Let A be ? Construct(C).
-        arr = Construct(c);
+    try {
+      //  h. If iteratorRecord is not undefined, then
+      typeswitch (c) {
+        case (c: Constructor): {
+          //  i. If IsConstructor(C) is true, then
+          //    1. Let A be ? Construct(C).
+          arr = Construct(c);
+        }
+        case (JSAny): {
+          //  ii. Else,
+          //    1. Let A be ! ArrayCreate(0).
+          arr = ArrayCreate(0);
+        }
       }
-      case (JSAny): {
-        //  ii. Else,
-        //    1. Let A be ! ArrayCreate(0).
-        arr = ArrayCreate(0);
-      }
+    } catch (e, message) {
+      // The state machine has not started yet; release before the outer
+      // catch rejects the promise.
+      IterationLockRelease(iteratorRecord.object);
+      ReThrowWithMessage(context, e, message);
     }
 
     let iterableResumeState = ArrayFromAsyncIterableResumeState{

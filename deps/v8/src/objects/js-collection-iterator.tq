@@ -9,4 +9,6 @@ extern class JSCollectionIterator extends JSObject {
   table: Object;
   // The index into the data table.
   index: Object;
+  // Iterator transfer prototype: [[IterationLockCount]].
+  iteration_lock_count: Smi;
 }

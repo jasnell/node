@@ -38,6 +38,9 @@ extern class JSGeneratorObject extends JSObject {
   parameters_and_registers: FixedArray;
 
   yielded_value: JSAny;
+
+  // Iterator transfer prototype: [[IterationLockCount]].
+  iteration_lock_count: Smi;
 }
 
 @cppObjectLayoutDefinition

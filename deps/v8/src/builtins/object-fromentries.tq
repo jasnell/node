@@ -56,21 +56,27 @@ transitioning javascript builtin ObjectFromEntries(
     const result: JSObject = NewJSObject();
     const fastIteratorResultMap: Map = GetIteratorResultMap();
     let i: iterator::IteratorRecord = iterator::GetIterator(iterable);
+    IterationLockAcquire(i.object);
     try {
       dcheck(!IsNullOrUndefined(i.object));
       while (true) {
         const step: JSReceiver =
             iterator::IteratorStep(i, fastIteratorResultMap)
-            otherwise return result;
+            otherwise Done;
         const iteratorValue: JSAny =
             iterator::IteratorValue(step, fastIteratorResultMap);
         const pair: KeyValuePair = collections::LoadKeyValuePair(iteratorValue);
         CreateDataProperty(result, pair.key, pair.value);
       }
-      return result;
+      unreachable;
     } catch (e, message) deferred {
       iterator::IteratorCloseOnException(i.object);
+      // Release after close so return() runs while still locked.
+      IterationLockRelease(i.object);
       ReThrowWithMessage(context, e, message);
+    } label Done {
+      IterationLockRelease(i.object);
+      return result;
     }
   } label Throw deferred {
     ThrowTypeError(MessageTemplate::kNotIterable, iterable);

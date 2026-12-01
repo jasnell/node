@@ -5948,7 +5948,7 @@ VirtualObject* MaglevReducer<BaseT>::CreateJSArrayIterator(
     compiler::MapRef map, ValueNode* iterated_object, IterationKind kind) {
   using Shape = VirtualJSArrayIteratorShape;
   int slot_count = Shape::header_slot_count;
-  SBXCHECK_EQ(slot_count, 6);
+  SBXCHECK_EQ(slot_count, 7);
   VirtualObject* vobj = NodeBase::New<VirtualObject>(
       zone(), 0, NewObjectId(), zone(), &Shape::kObjectLayout, map, slot_count);
   vobj->set(offsetof(HeapObject, map_), GetConstant(map));
@@ -5960,6 +5960,8 @@ VirtualObject* MaglevReducer<BaseT>::CreateJSArrayIterator(
   vobj->set(offsetof(JSArrayIterator, next_index_), GetInt32Constant(0));
   vobj->set(offsetof(JSArrayIterator, kind_),
             GetInt32Constant(static_cast<int>(kind)));
+  vobj->set(offsetof(JSArrayIterator, iteration_lock_count_),
+            GetInt32Constant(0));
   return vobj;
 }
 
@@ -6200,6 +6202,8 @@ VirtualObject* MaglevReducer<BaseT>::CreateJSGeneratorObject(
             register_file);
   vobj->set(offsetof(JSGeneratorObject, yielded_value_),
             GetRootConstant(RootIndex::kUndefinedValue));
+  vobj->set(offsetof(JSGeneratorObject, iteration_lock_count_),
+            GetInt32Constant(0));
   if (is_async) {
     vobj->set(offsetof(JSAsyncGeneratorObject, queue_),
               GetRootConstant(RootIndex::kUndefinedValue));
@@ -6219,7 +6223,7 @@ VirtualObject* MaglevReducer<BaseT>::CreateJSAsyncFunctionObject(
       &VirtualJSAsyncFunctionObjectShape::kObjectLayout;
 
   constexpr int slot_count = sizeof(JSAsyncFunctionObject) / kTaggedSize;
-  static_assert(slot_count == 14,
+  static_assert(slot_count == 15,
                 "If the number of slots in JSAsyncFunctionObject changes, then "
                 "the additional slots need to be initialized below");
 
@@ -6248,6 +6252,8 @@ VirtualObject* MaglevReducer<BaseT>::CreateJSAsyncFunctionObject(
             GetRootConstant(RootIndex::kUndefinedValue));
   vobj->set(offsetof(JSAsyncFunctionObject, yielded_value_),
             GetRootConstant(RootIndex::kUndefinedValue));
+  vobj->set(offsetof(JSAsyncFunctionObject, iteration_lock_count_),
+            GetInt32Constant(0));
 
   return vobj;
 }
@@ -6325,7 +6331,7 @@ template <typename BaseT>
 VirtualObject* MaglevReducer<BaseT>::CreateJSStringIterator(
     compiler::MapRef map, ValueNode* string) {
   using Shape = VirtualJSStringIteratorShape;
-  static_assert(sizeof(JSStringIterator) == 5 * kTaggedSize);
+  static_assert(sizeof(JSStringIterator) == 6 * kTaggedSize);
   int slot_count = Shape::header_slot_count;
   VirtualObject* vobj = NodeBase::New<VirtualObject>(
       zone(), 0, NewObjectId(), zone(), &Shape::kObjectLayout, map, slot_count);
@@ -6336,6 +6342,8 @@ VirtualObject* MaglevReducer<BaseT>::CreateJSStringIterator(
             GetRootConstant(RootIndex::kEmptyFixedArray));
   vobj->set(offsetof(JSStringIterator, string_), string);
   vobj->set(offsetof(JSStringIterator, index_), GetInt32Constant(0));
+  vobj->set(offsetof(JSStringIterator, iteration_lock_count_),
+            GetInt32Constant(0));
   return vobj;
 }
 
@@ -6343,7 +6351,7 @@ template <typename BaseT>
 VirtualObject* MaglevReducer<BaseT>::CreateJSMapIterator(compiler::MapRef map,
                                                          ValueNode* table) {
   using Shape = VirtualJSMapIteratorShape;
-  static_assert(sizeof(JSMapIterator) == 5 * kTaggedSize);
+  static_assert(sizeof(JSMapIterator) == 6 * kTaggedSize);
   int slot_count = Shape::header_slot_count;
   VirtualObject* vobj = NodeBase::New<VirtualObject>(
       zone(), 0, NewObjectId(), zone(), &Shape::kObjectLayout, map, slot_count);
@@ -6354,6 +6362,8 @@ VirtualObject* MaglevReducer<BaseT>::CreateJSMapIterator(compiler::MapRef map,
             GetRootConstant(RootIndex::kEmptyFixedArray));
   vobj->set(offsetof(JSCollectionIterator, table_), table);
   vobj->set(offsetof(JSCollectionIterator, index_), GetInt32Constant(0));
+  vobj->set(offsetof(JSCollectionIterator, iteration_lock_count_),
+            GetInt32Constant(0));
   return vobj;
 }
 

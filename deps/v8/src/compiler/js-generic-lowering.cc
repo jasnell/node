@@ -1118,6 +1118,13 @@ void JSGenericLowering::LowerJSCallWithSpread(Node* node) {
 
 void JSGenericLowering::LowerJSCallRuntime(Node* node) {
   const CallRuntimeParameters& p = CallRuntimeParametersOf(node->op());
+  // Iterator transfer prototype: use the builtin fast path, not the runtime.
+  if (p.id() == Runtime::kInlineIterationLockAcquire) {
+    return ReplaceWithBuiltinCall(node, Builtin::kIterationLockAcquire);
+  }
+  if (p.id() == Runtime::kInlineIterationLockRelease) {
+    return ReplaceWithBuiltinCall(node, Builtin::kIterationLockRelease);
+  }
   ReplaceWithRuntimeCall(node, p.id(), static_cast<int>(p.arity()));
 }
 

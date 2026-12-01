@@ -34,6 +34,9 @@ extern class JSArrayIterator extends JSObject {
   next_index: Number;
 
   kind: SmiTagged<IterationKind>;
+
+  // Iterator transfer prototype: [[IterationLockCount]].
+  iteration_lock_count: Smi;
 }
 
 // https://tc39.es/ecma262/#sec-createarrayiterator
@@ -47,7 +50,8 @@ macro CreateArrayIterator(
     elements: kEmptyFixedArray,
     iterated_object: array,
     next_index: nextIndex,
-    kind: SmiTag<IterationKind>(kind)
+    kind: SmiTag<IterationKind>(kind),
+    iteration_lock_count: 0
   };
 }
 

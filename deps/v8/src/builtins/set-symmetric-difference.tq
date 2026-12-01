@@ -72,13 +72,16 @@ transitioning javascript builtin SetPrototypeSymmetricDifference(
       }
     }
   } label SlowPath {
+    // keysIter was obtained above; lock it only while it is being stepped.
+    IterationLockAcquire(keysIter.object);
     // 6. Let next be true.
     let nextRecord: JSReceiver;
+    try {
     // 7. Repeat, while next is not false,
     while (true) {
       //  a. Set next to ? IteratorStep(keysIter).
       nextRecord = iterator::IteratorStep(keysIter, fastIteratorResultMap)
-          otherwise Done;
+          otherwise KeysDone;
 
       //  b. If next is not false, then
       //      i. Let nextValue be ? IteratorValue(next).
@@ -110,6 +113,14 @@ transitioning javascript builtin SetPrototypeSymmetricDifference(
           resultAndNumberOfElements.numberOfElements++;
         }
       }
+    }
+    } catch (e, message) {
+      // Runs after any IteratorClose above, so return() sees the lock held.
+      IterationLockRelease(keysIter.object);
+      ReThrowWithMessage(context, e, message);
+    } label KeysDone {
+      IterationLockRelease(keysIter.object);
+      goto Done;
     }
   } label Done {
     const shrunk = ShrinkOrderedHashSetIfNeeded(

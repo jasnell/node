@@ -12,7 +12,8 @@ macro NewJSStringIterator(
     properties_or_hash: kEmptyFixedArray,
     elements: kEmptyFixedArray,
     string: string,
-    index: nextIndex
+    index: nextIndex,
+    iteration_lock_count: 0
   };
 }
 

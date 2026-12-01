@@ -186,6 +186,10 @@ V8_OBJECT class JSArrayIterator : public JSObject {
   inline IterationKind kind() const;
   inline void set_kind(IterationKind kind);
 
+  // Iterator transfer prototype: [[IterationLockCount]].
+  inline int iteration_lock_count() const;
+  inline void set_iteration_lock_count(int value);
+
  private:
   inline int raw_kind() const;
   inline void set_raw_kind(int value);
@@ -195,6 +199,7 @@ V8_OBJECT class JSArrayIterator : public JSObject {
   TaggedMember<Number> next_index_;
   // SmiTagged<IterationKind>.
   TaggedMember<Smi> kind_ V8_TQ_TYPE(SmiTagged<IterationKind>);
+  TaggedMember<Smi> iteration_lock_count_;
 } V8_OBJECT_END;
 
 // Helper class for JSArrays that are template literal objects

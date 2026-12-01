@@ -211,6 +211,8 @@ extern class JSStringIterator extends JSObject {
   string: String;
   // The [[StringIteratorNextIndex]] slot.
   index: Smi;
+  // Iterator transfer prototype: [[IterationLockCount]].
+  iteration_lock_count: Smi;
 }
 
 // The wrapper returned by Iterator.from().

@@ -138,6 +138,9 @@ class V8_EXPORT_PRIVATE AccessBuilder final
   // Provides access to JSGeneratorObject::parameters_and_registers() field.
   static FieldAccess ForJSGeneratorObjectParametersAndRegisters();
 
+  // Iterator transfer prototype.
+  static FieldAccess ForJSGeneratorObjectIterationLockCount();
+
   // Provides access to JSGeneratorObject::function() field.
   static FieldAccess ForJSGeneratorObjectFunction();
 
@@ -321,6 +324,11 @@ class V8_EXPORT_PRIVATE AccessBuilder final
 
   // Provides access to JSArrayIterator::kind() field.
   static FieldAccess ForJSArrayIteratorKind();
+
+  // Iterator transfer prototype.
+  static FieldAccess ForJSArrayIteratorIterationLockCount();
+  static FieldAccess ForJSStringIteratorIterationLockCount();
+  static FieldAccess ForJSCollectionIteratorIterationLockCount();
 
   // Provides access to JSStringIterator::string() field.
   static FieldAccess ForJSStringIteratorString();

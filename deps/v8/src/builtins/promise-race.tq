@@ -49,6 +49,7 @@ transitioning javascript builtin PromiseRace(
     } catch (e, _message) deferred {
       goto Reject(e);
     }
+    IterationLockAcquire(i.object);
 
     // Let result be PerformPromiseRace(iteratorRecord, C, promiseCapability).
     try {
@@ -61,7 +62,7 @@ transitioning javascript builtin PromiseRace(
           // If next is an abrupt completion, set iteratorRecord.[[Done]] to
           // true. ReturnIfAbrupt(next).
           const next: JSReceiver = iterator::IteratorStep(
-              i, fastIteratorResultMap) otherwise return promise;
+              i, fastIteratorResultMap) otherwise IteratorDone;
 
           // Let nextValue be IteratorValue(next).
           // If nextValue is an abrupt completion, set iteratorRecord.[[Done]]
@@ -69,7 +70,11 @@ transitioning javascript builtin PromiseRace(
           // ReturnIfAbrupt(nextValue).
           nextValue = iterator::IteratorValue(next, fastIteratorResultMap);
         } catch (e, _message) {
+          IterationLockRelease(i.object);
           goto Reject(e);
+        } label IteratorDone {
+          IterationLockRelease(i.object);
+          return promise;
         }
         // Let nextPromise be ? Call(constructor, _promiseResolve_, «
         // nextValue »).
@@ -92,6 +97,7 @@ transitioning javascript builtin PromiseRace(
       }
     } catch (e, _message) deferred {
       iterator::IteratorCloseOnException(i.object);
+      IterationLockRelease(i.object);
       goto Reject(e);
     }
   } label Reject(exception: JSAny) deferred {

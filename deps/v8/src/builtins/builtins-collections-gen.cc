@@ -277,21 +277,65 @@ void BaseCollectionsAssembler::AddConstructorEntriesFromIterable(
 
   CSA_DCHECK(this, Word32BinaryNot(IsUndefined(iterator.object)));
 
+  // Iterator transfer prototype: hold the iteration lock while consuming.
+  CallBuiltin(Builtin::kIterationLockAcquire, context, iterator.object);
+
+  // The caller's {if_exception} is shared with the fast JSArray path (whose
+  // materialized array iterator is never locked), so the locked slow path
+  // uses its own handlers that release the lock exactly once.
+  USE(if_exception);
+  // Exceptions from adding an entry: close the iterator, then release.
+  Label if_add_exception(this, Label::kDeferred);
+  // Exceptions from next() or the result's value: release only.
+  Label if_step_exception(this, Label::kDeferred);
+  TVARIABLE(Object, var_step_exception);
+
   TNode<Map> fast_iterator_result_map = CAST(LoadContextElementNoCell(
       native_context, Context::ITERATOR_RESULT_MAP_INDEX));
 
   Goto(&loop);
   BIND(&loop);
   {
-    TNode<JSReceiver> next = iterator_assembler.IteratorStep(
-        context, iterator, &exit, fast_iterator_result_map);
-    TNode<JSAny> next_value = iterator_assembler.IteratorValue(
-        context, next, fast_iterator_result_map);
+    TNode<JSReceiver> next;
+    TNode<JSAny> next_value;
+    {
+      compiler::ScopedExceptionHandler handler(this, &if_step_exception,
+                                               &var_step_exception);
+      next = iterator_assembler.IteratorStep(context, iterator, &exit,
+                                             fast_iterator_result_map);
+      next_value = iterator_assembler.IteratorValue(context, next,
+                                                    fast_iterator_result_map);
+    }
     AddConstructorEntry(variant, context, collection, add_func, next_value,
-                        nullptr, if_exception, var_exception);
+                        nullptr, &if_add_exception, var_exception);
     Goto(&loop);
   }
+
+  if (if_add_exception.is_used()) {
+    BIND(&if_add_exception);
+    TNode<HeapObject> message = GetPendingMessage();
+    SetPendingMessage(TheHoleConstant());
+    IteratorCloseOnException(context, iterator.object);
+    // Release after return() has run.
+    CallBuiltin(Builtin::kIterationLockRelease, context, iterator.object);
+    CallRuntime(Runtime::kReThrowWithMessage, context, var_exception->value(),
+                message);
+    Unreachable();
+  }
+
+  if (if_step_exception.is_used()) {
+    BIND(&if_step_exception);
+    TNode<HeapObject> message = GetPendingMessage();
+    SetPendingMessage(TheHoleConstant());
+    CallBuiltin(Builtin::kIterationLockRelease, context, iterator.object);
+    CallRuntime(Runtime::kReThrowWithMessage, context,
+                var_step_exception.value(), message);
+    Unreachable();
+  }
+
+  // Reached only when IteratorStep reports done.
   BIND(&exit);
+  CallBuiltin(Builtin::kIterationLockRelease, context, iterator.object);
 }
 
 RootIndex BaseCollectionsAssembler::GetAddFunctionNameIndex(Variant variant) {
@@ -755,6 +799,8 @@ TNode<HeapObject> CollectionsBuiltinsAssembler::AllocateJSCollectionIterator(
                                  table);
   StoreObjectFieldNoWriteBarrier(iterator, offsetof(IteratorType, index_),
                                  SmiConstant(0));
+  StoreObjectFieldNoWriteBarrier(
+      iterator, offsetof(IteratorType, iteration_lock_count_), SmiConstant(0));
   return iterator;
 }
 

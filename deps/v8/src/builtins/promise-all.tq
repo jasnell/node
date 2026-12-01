@@ -353,16 +353,29 @@ transitioning macro GeneratePromiseAll<F1: type, F2: type>(
     // Let iterator be GetIterator(iterable).
     // IfAbruptRejectPromise(iterator, promiseCapability).
     let i = iterator::GetIterator(iterable);
+    IterationLockAcquire(i.object);
 
     // Let result be PerformPromiseAll(iteratorRecord, C,
     // promiseCapability). If result is an abrupt completion, then
     //   If iteratorRecord.[[Done]] is false, let result be
     //       IteratorClose(iterator, result).
     //    IfAbruptRejectPromise(result, promiseCapability).
-    return PerformPromiseAll(
-        nativeContext, i, constructor, capability, promiseResolveFunction,
-        createResolveElementFunctor, createRejectElementFunctor)
-        otherwise Reject;
+    let result: JSAny;
+    try {
+      result = PerformPromiseAll(
+          nativeContext, i, constructor, capability, promiseResolveFunction,
+          createResolveElementFunctor, createRejectElementFunctor)
+          otherwise ReleaseAndReject;
+    } catch (e, _message) deferred {
+      // Runs after PerformPromiseAll's IteratorCloseOnException.
+      IterationLockRelease(i.object);
+      goto Reject(e);
+    } label ReleaseAndReject(e: JSAny) deferred {
+      IterationLockRelease(i.object);
+      goto Reject(e);
+    }
+    IterationLockRelease(i.object);
+    return result;
   } catch (e, _message) deferred {
     goto Reject(e);
   } label Reject(e: JSAny) deferred {

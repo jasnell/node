@@ -430,6 +430,8 @@ class MaglevGraphBuilder {
 #define DECLARE_VISITOR(name, ...) \
   ReduceResult VisitIntrinsic##name(interpreter::RegisterList args);
   INTRINSICS_LIST(DECLARE_VISITOR)
+  ReduceResult BuildIterationLockUpdate(interpreter::RegisterList args,
+                                        int delta, Builtin fallback);
 #undef DECLARE_VISITOR
 
   // Add a new node with a dynamic set of inputs which are initialized by the

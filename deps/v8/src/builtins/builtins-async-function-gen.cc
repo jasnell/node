@@ -134,6 +134,9 @@ TF_BUILTIN(AsyncFunctionEnter, AsyncFunctionBuiltinsAssembler) {
   StoreObjectFieldRoot(async_function_object,
                        offsetof(JSAsyncFunctionObject, yielded_value_),
                        RootIndex::kUndefinedValue);
+  StoreObjectFieldNoWriteBarrier(
+      async_function_object,
+      offsetof(JSAsyncFunctionObject, iteration_lock_count_), SmiConstant(0));
 
   // Initialize closure fields to undefined. They will be lazily allocated
   // on first await. This saves memory for async functions that never suspend

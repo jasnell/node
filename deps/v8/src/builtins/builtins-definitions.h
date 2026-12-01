@@ -830,6 +830,9 @@ constexpr int kGearboxGenericBuiltinIdOffset = -2;
   /* Generator and Async */                                                    \
   TFS(CreateGeneratorObject, NeedsContext{true}, kClosure, kReceiver)          \
   CPP(GeneratorFunctionConstructor, kDontAdaptArgumentsSentinel)               \
+  CPP(IteratorPrototypeTransfer, JSParameterCount(0))                         \
+  TFS(IterationLockAcquire, NeedsContext{true}, kIterator)                     \
+  TFS(IterationLockRelease, NeedsContext{true}, kIterator)                     \
   TFJ(GeneratorPrototypeNext, kDontAdaptArgumentsSentinel)                     \
   TFJ(GeneratorPrototypeReturn, kDontAdaptArgumentsSentinel)                   \
   TFJ(GeneratorPrototypeThrow, kDontAdaptArgumentsSentinel)                    \

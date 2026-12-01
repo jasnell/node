@@ -1615,6 +1615,7 @@ V8_OBJECT class JSStringIterator : public JSObject {
  public:
   TaggedMember<String> string_;
   TaggedMember<Smi> index_;
+  TaggedMember<Smi> iteration_lock_count_;
 } V8_OBJECT_END;
 
 // The valid iterator wrapper is the wrapper object created by

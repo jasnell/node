@@ -216,6 +216,7 @@ macro NewJSIteratorMapHelper(
     elements: kEmptyFixedArray,
     state:
         SmiTag<JSIteratorHelperState>(JSIteratorHelperState::kSuspendedStart),
+    iteration_lock_count: 0,
     underlying_iterator: underlying,
     mapper: mapper,
     counter: 0
@@ -322,6 +323,7 @@ macro NewJSIteratorFilterHelper(
     elements: kEmptyFixedArray,
     state:
         SmiTag<JSIteratorHelperState>(JSIteratorHelperState::kSuspendedStart),
+    iteration_lock_count: 0,
     underlying_iterator: underlying,
     predicate: predicate,
     counter: 0
@@ -436,6 +438,7 @@ macro NewJSIteratorTakeHelper(
     elements: kEmptyFixedArray,
     state:
         SmiTag<JSIteratorHelperState>(JSIteratorHelperState::kSuspendedStart),
+    iteration_lock_count: 0,
     underlying_iterator: underlying,
     remaining: limit
   };
@@ -563,6 +566,7 @@ macro NewJSIteratorDropHelper(
     elements: kEmptyFixedArray,
     state:
         SmiTag<JSIteratorHelperState>(JSIteratorHelperState::kSuspendedStart),
+    iteration_lock_count: 0,
     underlying_iterator: underlying,
     remaining: limit
   };
@@ -692,6 +696,7 @@ macro NewJSIteratorFlatMapHelper(
     elements: kEmptyFixedArray,
     state:
         SmiTag<JSIteratorHelperState>(JSIteratorHelperState::kSuspendedStart),
+    iteration_lock_count: 0,
     underlying_iterator: underlying,
     mapper: mapper,
     counter: 0,
@@ -853,6 +858,8 @@ transitioning javascript builtin IteratorPrototypeReduce(
 
     // 5. Set iterated to ? GetIteratorDirect(O).
     const iterated = GetIteratorDirect(o);
+    IterationLockAcquire(o);
+    try {
 
     const fastIteratorResultMap = GetIteratorResultMap();
     let next: JSReceiver;
@@ -885,6 +892,7 @@ transitioning javascript builtin IteratorPrototypeReduce(
             otherwise Done;
       } label Done {
         //  b. If next is false, return accumulator.
+        IterationLockRelease(o);
         return accumulator;
       }
 
@@ -909,6 +917,11 @@ transitioning javascript builtin IteratorPrototypeReduce(
         ReThrowWithMessage(context, e, message);
       }
     }
+    } catch (e, message) {
+      // Runs after any IteratorClose above, so return() sees the lock held.
+      IterationLockRelease(o);
+      ReThrowWithMessage(context, e, message);
+    }
   } label CloseIteratorAndThrow(iteratorObject: JSReceiver, reducer: JSAny)
   deferred {
     IteratorCloseOnException(iteratorObject);
@@ -932,12 +945,14 @@ transitioning javascript builtin IteratorPrototypeToArray(
 
   // 3. Let iterated be ? GetIteratorDirect(O).
   const iterated = GetIteratorDirect(o);
+  IterationLockAcquire(o);
   // 4. Let items be a new empty List.
   let items = growable_fixed_array::NewGrowableFixedArray();
 
   const fastIteratorResultMap = GetIteratorResultMap();
   let next: JSReceiver;
 
+  try {
   // 5. Repeat,
   while (true) {
     try {
@@ -946,7 +961,9 @@ transitioning javascript builtin IteratorPrototypeToArray(
           otherwise Done;
     } label Done {
       //  b. If next is false, return CreateArrayFromList(items).
-      return items.ToJSArray();
+      const result = items.ToJSArray();
+      IterationLockRelease(o);
+      return result;
     }
 
     //  c. Let value be ? IteratorValue(next).
@@ -954,6 +971,10 @@ transitioning javascript builtin IteratorPrototypeToArray(
 
     //  d. Append value to items.
     items.Push(value);
+  }
+  } catch (e, message) {
+    IterationLockRelease(o);
+    ReThrowWithMessage(context, e, message);
   }
   unreachable;
 }
@@ -982,6 +1003,8 @@ transitioning javascript builtin IteratorPrototypeForEach(
 
     // 5. Set iterated to ? GetIteratorDirect(O).
     const iterated = GetIteratorDirect(o);
+    IterationLockAcquire(o);
+    try {
 
     // 6. Let counter be 0.
     let counter: Number = 0;
@@ -997,6 +1020,7 @@ transitioning javascript builtin IteratorPrototypeForEach(
             otherwise Done;
       } label Done {
         //  b. If next is false, return undefined.
+        IterationLockRelease(o);
         return Undefined;
       }
 
@@ -1015,6 +1039,11 @@ transitioning javascript builtin IteratorPrototypeForEach(
         IteratorCloseOnException(o);
         ReThrowWithMessage(context, e, message);
       }
+    }
+    } catch (e, message) {
+      // Runs after any IteratorClose above, so return() sees the lock held.
+      IterationLockRelease(o);
+      ReThrowWithMessage(context, e, message);
     }
   } label CloseIteratorAndThrow(iteratorObject: JSReceiver) deferred {
     IteratorCloseOnException(iteratorObject);
@@ -1049,6 +1078,8 @@ transitioning javascript builtin IteratorPrototypeSome(
 
     // 5. Set iterated to ? GetIteratorDirect(O).
     const iterated = GetIteratorDirect(o);
+    IterationLockAcquire(o);
+    try {
 
     // 6. Let counter be 0.
     let counter: Number = 0;
@@ -1064,6 +1095,7 @@ transitioning javascript builtin IteratorPrototypeSome(
             otherwise Done;
       } label Done {
         //  b. If next is false, return false.
+        IterationLockRelease(o);
         return False;
       }
 
@@ -1085,11 +1117,17 @@ transitioning javascript builtin IteratorPrototypeSome(
       //  NormalCompletion(true)).
       if (ToBoolean(result) == true) {
         IteratorClose(iterated);
+        IterationLockRelease(o);
         return True;
       }
 
       //  g. Set counter to counter + 1.
       counter = counter + 1;
+    }
+    } catch (e, message) {
+      // Runs after any IteratorClose above, so return() sees the lock held.
+      IterationLockRelease(o);
+      ReThrowWithMessage(context, e, message);
     }
   } label CloseIteratorAndThrow(iteratorObject: JSReceiver) deferred {
     IteratorCloseOnException(iteratorObject);
@@ -1124,6 +1162,8 @@ transitioning javascript builtin IteratorPrototypeEvery(
 
     // 5. Set iterated to ? GetIteratorDirect(O).
     const iterated = GetIteratorDirect(o);
+    IterationLockAcquire(o);
+    try {
 
     // 6. Let counter be 0.
     let counter: Number = 0;
@@ -1139,6 +1179,7 @@ transitioning javascript builtin IteratorPrototypeEvery(
             otherwise Done;
       } label Done {
         //  b. If next is false, return true.
+        IterationLockRelease(o);
         return True;
       }
 
@@ -1160,11 +1201,17 @@ transitioning javascript builtin IteratorPrototypeEvery(
       //  NormalCompletion(false)).
       if (ToBoolean(result) == false) {
         IteratorClose(iterated);
+        IterationLockRelease(o);
         return False;
       }
 
       //  g. Set counter to counter + 1.
       counter = counter + 1;
+    }
+    } catch (e, message) {
+      // Runs after any IteratorClose above, so return() sees the lock held.
+      IterationLockRelease(o);
+      ReThrowWithMessage(context, e, message);
     }
   } label CloseIteratorAndThrow(iteratorObject: JSReceiver) deferred {
     IteratorCloseOnException(iteratorObject);
@@ -1198,6 +1245,8 @@ transitioning javascript builtin IteratorPrototypeFind(
 
     // 5. Set iterated to ? GetIteratorDirect(O).
     const iterated = GetIteratorDirect(o);
+    IterationLockAcquire(o);
+    try {
 
     // 6. Let counter be 0.
     let counter: Number = 0;
@@ -1213,6 +1262,7 @@ transitioning javascript builtin IteratorPrototypeFind(
             otherwise Done;
       } label Done {
         //  b. If next is false, return undefined.
+        IterationLockRelease(o);
         return Undefined;
       }
 
@@ -1234,11 +1284,17 @@ transitioning javascript builtin IteratorPrototypeFind(
       //  NormalCompletion(value)).
       if (ToBoolean(result) == true) {
         IteratorClose(iterated);
+        IterationLockRelease(o);
         return value;
       }
 
       //  g. Set counter to counter + 1.
       counter = counter + 1;
+    }
+    } catch (e, message) {
+      // Runs after any IteratorClose above, so return() sees the lock held.
+      IterationLockRelease(o);
+      ReThrowWithMessage(context, e, message);
     }
   } label CloseIteratorAndThrow(iteratorObject: JSReceiver) deferred {
     IteratorCloseOnException(iteratorObject);
@@ -1260,6 +1316,7 @@ macro NewJSIteratorConcatHelper(
     elements: EmptyFixedArrayConstant(),
     state:
         SmiTag<JSIteratorHelperState>(JSIteratorHelperState::kSuspendedStart),
+    iteration_lock_count: 0,
     underlying_iterator:
     IteratorRecord{object: GetIteratorPrototype(), next: Undefined},
     iterables: iterables,
@@ -1512,6 +1569,7 @@ macro NewJSIteratorZipHelper(
     elements: kEmptyFixedArray,
     state:
         SmiTag<JSIteratorHelperState>(JSIteratorHelperState::kSuspendedStart),
+    iteration_lock_count: 0,
     underlying_iterators: iterators,
     mode: SmiTag<JSIteratorZipHelperMode>(zipMode),
     active_count:
@@ -1886,6 +1944,7 @@ macro NewJSIteratorZipKeyedHelper(
     elements: kEmptyFixedArray,
     state:
         SmiTag<JSIteratorHelperState>(JSIteratorHelperState::kSuspendedStart),
+    iteration_lock_count: 0,
     underlying_iterators: iterators,
     mode: SmiTag<JSIteratorZipHelperMode>(zipMode),
     active_count:

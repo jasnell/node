@@ -2,6 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+// Iterator transfer prototype: [[IterationLockCount]] acquire/release.
+extern builtin IterationLockAcquire(implicit context: Context)(JSAny): JSAny;
+extern builtin IterationLockRelease(implicit context: Context)(JSAny): JSAny;
+
 namespace array {
 // Array.from( items [, mapfn [, thisArg ] ] )
 // https://tc39.es/ecma262/#sec-array.from
@@ -64,9 +68,11 @@ transitioning javascript builtin ArrayFrom(
     const iteratorRecord = iterator::GetIterator(items, usingIterator);
 
     const fastIteratorResultMap = GetIteratorResultMap();
+    IterationLockAcquire(iteratorRecord.object);
 
     // d. Let k be 0.
     let k: Number = 0;
+    try {
     // e. Repeat,
     while (true) {
       // i. If k ≥ 2^53-1, then
@@ -93,6 +99,7 @@ transitioning javascript builtin ArrayFrom(
       label NextIsFalse {
         // 1. Perform ? Set(A, "length", k, true).
         array::SetPropertyLength(a, k);
+        IterationLockRelease(iteratorRecord.object);
         // 2. Return A.
         return a;
       }
@@ -129,6 +136,11 @@ transitioning javascript builtin ArrayFrom(
       }
       // x. Set k to k + 1.
       k += 1;
+    }
+    } catch (e, message) {
+      // Runs after any IteratorClose above, so return() sees the lock held.
+      IterationLockRelease(iteratorRecord.object);
+      ReThrowWithMessage(context, e, message);
     }
     unreachable;
   } label IteratorIsUndefined {

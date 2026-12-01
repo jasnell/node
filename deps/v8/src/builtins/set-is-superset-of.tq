@@ -73,15 +73,17 @@ transitioning javascript builtin SetPrototypeIsSupersetOf(
     // 6. Let keysIter be ? GetKeysIterator(otherRec).
     let keysIter =
         GetKeysIterator(otherRec.object, UnsafeCast<Callable>(otherRec.keys));
+    IterationLockAcquire(keysIter.object);
 
     // 7. Let next be true.
     let nextRecord: JSReceiver;
 
+    try {
     // 8. Repeat, while next is not false,
     while (true) {
       //   a. Set next to ? IteratorStep(keysIter).
       nextRecord = iterator::IteratorStep(keysIter, fastIteratorResultMap)
-          otherwise Done;
+          otherwise KeysDone;
       //   b. If next is not false, then
       //      i. Let nextValue be ? IteratorValue(next).
       const nextValue =
@@ -93,8 +95,17 @@ transitioning javascript builtin SetPrototypeIsSupersetOf(
         //          NormalCompletion(unused)).
         //          2. Return false.
         iterator::IteratorClose(keysIter);
+        IterationLockRelease(keysIter.object);
         return False;
       }
+    }
+    } catch (e, message) {
+      // Runs after any IteratorClose above, so return() sees the lock held.
+      IterationLockRelease(keysIter.object);
+      ReThrowWithMessage(context, e, message);
+    } label KeysDone {
+      IterationLockRelease(keysIter.object);
+      goto Done;
     }
   } label Done {
     // 9. Return true.

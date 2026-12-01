@@ -4,6 +4,8 @@
 
 #include "src/maglev/maglev-graph-builder.h"
 
+#include "src/objects/iteration-lock-inl.h"
+
 #include <algorithm>
 #include <iomanip>
 #include <limits>
@@ -12361,6 +12363,77 @@ ReduceResult MaglevGraphBuilder::VisitInvokeIntrinsic() {
     default:
       UNREACHABLE();
   }
+}
+
+namespace {
+// Offset of [[IterationLockCount]] if {node} is a virtual (inlined) iterator
+// allocation whose shape tracks that field, else -1.
+int InlinedIterationLockOffset(ValueNode* node) {
+  if (!node->Is<InlinedAllocation>()) return -1;
+  VirtualObject* vobj = node->Cast<InlinedAllocation>()->object();
+  if (!vobj->map()) return -1;
+  compiler::MapRef map = *vobj->map();
+  if (map.IsJSArrayIteratorMap() ||
+      InstanceTypeChecker::IsJSStringIterator(map.instance_type()) ||
+      InstanceTypeChecker::IsJSCollectionIterator(map.instance_type())) {
+    return IterationLockCountOffset(map.instance_type());
+  }
+  return -1;
+}
+}  // namespace
+
+ReduceResult MaglevGraphBuilder::BuildIterationLockUpdate(
+    interpreter::RegisterList args, int delta, Builtin fallback) {
+  DCHECK_EQ(args.register_count(), 1);
+  ValueNode* iterator;
+  GET_VALUE_OR_ABORT(iterator, GetTaggedValue(args[0]));
+  int offset = InlinedIterationLockOffset(iterator);
+  if (offset >= 0) {
+    ValueNode* count;
+    GET_VALUE_OR_ABORT(
+        count, BuildLoadTaggedField(iterator, offset, NodeType::kSmi));
+    ValueNode* count32;
+    GET_VALUE_OR_ABORT(count32, GetInt32(count));
+    // Out-of-range counts (saturated, or an unpaired release) deopt; the
+    // interpreter then re-runs this intrinsic through the builtin.
+    RETURN_IF_ABORT(reducer_.TryBuildCheckInt32Condition(
+        count32, GetInt32Constant(kMaxIterationLockCount),
+        AssertCondition::kLessThan, DeoptimizeReason::kOverflow));
+    if (delta < 0) {
+      RETURN_IF_ABORT(reducer_.TryBuildCheckInt32Condition(
+          count32, GetInt32Constant(0), AssertCondition::kGreaterThan,
+          DeoptimizeReason::kOverflow));
+    }
+    ValueNode* next;
+    if (delta > 0) {
+      GET_VALUE_OR_ABORT(next, AddNewNode<Int32AddWithOverflow>(
+                                   {count32, GetInt32Constant(1)}));
+    } else {
+      GET_VALUE_OR_ABORT(next, AddNewNode<Int32SubtractWithOverflow>(
+                                   {count32, GetInt32Constant(1)}));
+    }
+    RETURN_IF_ABORT(reducer_.RecordType(next, NodeType::kSmi));
+    RETURN_IF_ABORT(BuildStoreTaggedFieldNoWriteBarrier(
+        iterator, next, offset, StoreTaggedMode::kDefault));
+    SetAccumulator(GetRootConstant(RootIndex::kUndefinedValue));
+    return ReduceResult::Done();
+  }
+  if (fallback == Builtin::kIterationLockAcquire) {
+    SetAccumulator(BuildCallBuiltin<Builtin::kIterationLockAcquire>({iterator}));
+  } else {
+    SetAccumulator(BuildCallBuiltin<Builtin::kIterationLockRelease>({iterator}));
+  }
+  return ReduceResult::Done();
+}
+
+ReduceResult MaglevGraphBuilder::VisitIntrinsicIterationLockAcquire(
+    interpreter::RegisterList args) {
+  return BuildIterationLockUpdate(args, 1, Builtin::kIterationLockAcquire);
+}
+
+ReduceResult MaglevGraphBuilder::VisitIntrinsicIterationLockRelease(
+    interpreter::RegisterList args) {
+  return BuildIterationLockUpdate(args, -1, Builtin::kIterationLockRelease);
 }
 
 ReduceResult MaglevGraphBuilder::VisitIntrinsicCopyDataProperties(

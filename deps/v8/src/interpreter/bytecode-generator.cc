@@ -3362,6 +3362,7 @@ void BytecodeGenerator::VisitForOfStatement(ForOfStatement* stmt) {
   // exit, and the 'done' value in a dedicated register so that it can be
   // changed and accessed independently of the iteration result.
   IteratorRecord iterator = BuildGetIteratorRecord(stmt->type());
+  BuildIterationLockAcquire(iterator);
   Register next_result = register_allocator()->NewRegister();
   Register done = register_allocator()->NewRegister();
   builder()->LoadFalse();
@@ -3438,7 +3439,8 @@ void BytecodeGenerator::VisitForOfStatement(ForOfStatement* stmt) {
       [&](Register iteration_continuation_token,
           Register iteration_continuation_result, Register message) {
         // Finish the iteration in the finally block.
-        BuildFinalizeIteration(iterator, done, iteration_continuation_token);
+        BuildFinalizeIterationAndReleaseLock(iterator, done,
+                                             iteration_continuation_token);
       },
       catch_prediction());
 }
@@ -4640,14 +4642,24 @@ void BytecodeGenerator::BuildCreateArrayLiteral(
       VisitForAccumulatorValue(subexpr->AsSpread()->expression());
       builder()->SetExpressionPosition(subexpr->AsSpread()->expression());
       IteratorRecord iterator = BuildGetIteratorRecord(IteratorType::kNormal);
+      BuildIterationLockAcquire(iterator);
 
       Register value = register_allocator()->NewRegister();
       FeedbackSlot next_value_load_slot = feedback_spec()->AddLoadICSlot();
       FeedbackSlot next_done_load_slot = feedback_spec()->AddLoadICSlot();
       FeedbackSlot real_element_slot = element_slot.Get();
-      BuildFillArrayWithIterator(iterator, array, index, value,
-                                 next_value_load_slot, next_done_load_slot,
-                                 real_element_slot);
+      // Iterator transfer prototype: spread holds the lock; release on every
+      // exit (spread never closes the iterator).
+      BuildTryFinally(
+          [&]() {
+            BuildFillArrayWithIterator(iterator, array, index, value,
+                                       next_value_load_slot,
+                                       next_done_load_slot, real_element_slot);
+          },
+          [&](Register, Register, Register) {
+            BuildIterationLockRelease(iterator);
+          },
+          catch_prediction());
     } else if (!subexpr->IsTheHoleLiteral()) {
       // literal[index++] = subexpr
       VisitForAccumulatorValue(subexpr);
@@ -5373,6 +5385,31 @@ BytecodeGenerator::AssignmentLhsData BytecodeGenerator::PrepareAssignmentLhs(
 // }
 //
 // For async iterators, iterator.close() becomes await iterator.close().
+void BytecodeGenerator::BuildIterationLockAcquire(IteratorRecord iterator) {
+  builder()->CallRuntime(Runtime::kInlineIterationLockAcquire,
+                         iterator.object());
+}
+
+void BytecodeGenerator::BuildIterationLockRelease(IteratorRecord iterator) {
+  builder()->CallRuntime(Runtime::kInlineIterationLockRelease,
+                         iterator.object());
+}
+
+// Closes the iterator if needed, then releases the iteration lock. The release
+// runs even if closing throws, and only after return() has been called.
+void BytecodeGenerator::BuildFinalizeIterationAndReleaseLock(
+    IteratorRecord iterator, Register done,
+    Register iteration_continuation_token) {
+  BuildTryFinally(
+      [&]() {
+        BuildFinalizeIteration(iterator, done, iteration_continuation_token);
+      },
+      [&](Register, Register, Register) {
+        BuildIterationLockRelease(iterator);
+      },
+      catch_prediction());
+}
+
 void BytecodeGenerator::BuildFinalizeIteration(
     IteratorRecord iterator, Register done,
     Register iteration_continuation_token) {
@@ -5513,7 +5550,10 @@ void BytecodeGenerator::BuildDestructuringArrayAssignment(
   // enabled and all targets are simple variable assignments without defaults,
   // holes, spreads, or property assignments that could trigger observable side
   // effects.
-  bool can_use_destructure_bytecode = v8_flags.array_destructure_bytecode;
+  // Iterator-transfer prototype: the experimental ArrayDestructure bytecode
+  // (and its inlined Maglev lowering) does not take the iteration lock, so
+  // always use the generic, locked destructuring path.
+  bool can_use_destructure_bytecode = false;
   if (can_use_destructure_bytecode) {
     for (Expression* target : *pattern->values()) {
       if (!target->IsVariableProxy()) {
@@ -5563,6 +5603,7 @@ void BytecodeGenerator::BuildDestructuringArrayAssignment(
   // exit, and the 'done' value in a dedicated register so that it can be
   // changed and accessed independently of the iteration result.
   IteratorRecord iterator = BuildGetIteratorRecord(IteratorType::kNormal);
+  BuildIterationLockAcquire(iterator);
   Register done = register_allocator()->NewRegister();
   builder()->LoadFalse();
   builder()->StoreAccumulatorInRegister(done);
@@ -5696,7 +5737,8 @@ void BytecodeGenerator::BuildDestructuringArrayAssignment(
       [&](Register iteration_continuation_token,
           Register iteration_continuation_result, Register message) {
         // Finish the iteration in the finally block.
-        BuildFinalizeIteration(iterator, done, iteration_continuation_token);
+        BuildFinalizeIterationAndReleaseLock(iterator, done,
+                                             iteration_continuation_token);
       },
       HandlerTable::UNCAUGHT);
 
@@ -6315,6 +6357,7 @@ void BytecodeGenerator::VisitYieldStar(YieldStar* expr) {
     IteratorRecord iterator = BuildGetIteratorRecord(
         register_allocator()->NewRegister() /* next method */,
         iterator_and_input[0], iterator_type);
+    BuildIterationLockAcquire(iterator);
 
     Register input = iterator_and_input[1];
     builder()->LoadUndefined().StoreAccumulatorInRegister(input);
@@ -6322,7 +6365,8 @@ void BytecodeGenerator::VisitYieldStar(YieldStar* expr) {
         ->LoadLiteral(Smi::FromInt(JSGeneratorObject::kNext))
         .StoreAccumulatorInRegister(resume_mode);
 
-    {
+    // Iterator transfer prototype: release the lock on every exit of yield*.
+    BuildTryFinally([&]() {
       // This loop builder does not construct counters as the loop is not
       // visible to the user, and we therefore neither pass the block coverage
       // builder nor the expression.
@@ -6455,7 +6499,11 @@ void BytecodeGenerator::VisitYieldStar(YieldStar* expr) {
           .StoreAccumulatorInRegister(resume_mode);
 
       loop_builder.BindContinueTarget();
-    }
+    },
+    [&](Register, Register, Register) {
+      BuildIterationLockRelease(iterator);
+    },
+    catch_prediction());
   }
 
   // Decide if we trigger a return or if the yield* expression should just
