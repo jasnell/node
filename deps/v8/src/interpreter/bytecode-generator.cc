@@ -1233,11 +1233,16 @@ class BytecodeGenerator::IteratorRecord final {
   inline IteratorType type() const { return type_; }
   inline Register object() const { return object_; }
   inline Register next() const { return next_; }
+  // Iterator-transfer prototype: holds the Lock Record returned by
+  // IterationLockAcquire, passed back to IterationLockRelease.
+  inline Register lock() const { return lock_; }
+  inline void set_lock(Register lock) { lock_ = lock; }
 
  private:
   IteratorType type_;
   Register object_;
   Register next_;
+  Register lock_;
 };
 
 class V8_NODISCARD BytecodeGenerator::OptionalChainNullLabelScope final {
@@ -5385,14 +5390,17 @@ BytecodeGenerator::AssignmentLhsData BytecodeGenerator::PrepareAssignmentLhs(
 // }
 //
 // For async iterators, iterator.close() becomes await iterator.close().
-void BytecodeGenerator::BuildIterationLockAcquire(IteratorRecord iterator) {
-  builder()->CallRuntime(Runtime::kInlineIterationLockAcquire,
-                         iterator.object());
+void BytecodeGenerator::BuildIterationLockAcquire(IteratorRecord& iterator) {
+  Register lock = register_allocator()->NewRegister();
+  builder()
+      ->CallRuntime(Runtime::kInlineIterationLockAcquire, iterator.object())
+      .StoreAccumulatorInRegister(lock);
+  iterator.set_lock(lock);
 }
 
 void BytecodeGenerator::BuildIterationLockRelease(IteratorRecord iterator) {
-  builder()->CallRuntime(Runtime::kInlineIterationLockRelease,
-                         iterator.object());
+  DCHECK(iterator.lock().is_valid());
+  builder()->CallRuntime(Runtime::kInlineIterationLockRelease, iterator.lock());
 }
 
 // Closes the iterator if needed, then releases the iteration lock. The release

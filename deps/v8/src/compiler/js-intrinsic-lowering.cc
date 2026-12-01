@@ -5,6 +5,9 @@
 #include "src/compiler/js-intrinsic-lowering.h"
 
 #include "src/objects/iteration-lock-inl.h"
+#include "src/compiler/access-info.h"
+#include "src/compiler/compilation-dependencies.h"
+#include "src/compiler/map-inference.h"
 
 #include <stack>
 
@@ -169,6 +172,58 @@ Reduction JSIntrinsicLowering::ReduceCreateJSGeneratorObject(Node* node) {
   return Changed(create_generator);
 }
 
+// While no object has a Symbol.iteratorTransfer property (the NoTransferHook
+// protector), acquiring the lock on an ordinary object locks nothing: it has
+// no hook, so transfer() can't succeed on it anyway. With stable maps and a
+// protector dependency, acquire folds to the undefined Lock Record, and the
+// paired release then folds away too.
+Reduction JSIntrinsicLowering::ReduceIterationLockAcquireToNothing(Node* node) {
+  Node* const iterator = NodeProperties::GetValueInput(node, 0);
+  Effect effect{NodeProperties::GetEffectInput(node)};
+  MapInference inference(broker(), iterator, effect);
+  if (!inference.HaveMaps()) return NoChange();
+  if (!inference.AllOfInstanceTypes([](InstanceType type) {
+        return InstanceTypeChecker::IsJSObject(type) &&
+               IterationLockCountOffset(type) < 0 &&
+               type != JS_ASYNC_FROM_SYNC_ITERATOR_TYPE;
+      })) {
+    return inference.NoChange();
+  }
+  CompilationDependencies* dependencies = broker()->dependencies();
+  if (!inference.RelyOnMapsViaStability(dependencies)) {
+    return inference.NoChange();
+  }
+  Factory* factory = broker()->isolate()->factory();
+  if (!dependencies->DependOnProtector(
+          MakeRef(broker(), factory->no_transfer_hook_protector()))) {
+    // Some object has a hook. Still fold if Symbol.iteratorTransfer is definitely
+    // not found on these maps (and their stable prototype chains).
+    ZoneVector<PropertyAccessInfo> access_infos(graph()->zone());
+    AccessInfoFactory access_info_factory(broker(), graph()->zone());
+    NameRef transfer = MakeRef(broker(), factory->iterator_transfer_symbol());
+    for (MapRef map : inference.GetMaps()) {
+      // Wrappers forward transfer() to the wrapped iterator's hook.
+      if (map.instance_type() == JS_VALID_ITERATOR_WRAPPER_TYPE) {
+        return NoChange();
+      }
+      access_infos.push_back(
+          broker()->GetPropertyAccessInfo(map, transfer, AccessMode::kLoad));
+    }
+    PropertyAccessInfo access_info =
+        access_info_factory.FinalizePropertyAccessInfosAsOne(
+            access_infos, AccessMode::kLoad);
+    if (access_info.IsInvalid() || !access_info.IsNotFound() ||
+        access_info.HasDictionaryHolder()) {
+      return NoChange();
+    }
+    dependencies->DependOnStablePrototypeChains(
+        access_info.lookup_start_object_maps(), kStartAtPrototype);
+  }
+  Node* const undefined_value = jsgraph()->UndefinedConstant();
+  ReplaceWithValue(node, undefined_value);
+  return Replace(undefined_value);
+}
+
 Reduction JSIntrinsicLowering::ReduceIterationLockUpdate(Node* node,
                                                          int delta) {
   // Inline the field update when the iterator is a fresh allocation, so escape
@@ -177,6 +232,18 @@ Reduction JSIntrinsicLowering::ReduceIterationLockUpdate(Node* node,
   // left alone and lowered to the builtin by JSGenericLowering; the input may
   // still be reduced to one of these later, which revisits this node.
   Node* const iterator = NodeProperties::GetValueInput(node, 0);
+  Node* const undefined_value = jsgraph()->UndefinedConstant();
+  if (delta < 0) {
+    // Releasing the undefined Lock Record (nothing was locked) is a no-op.
+    HeapObjectMatcher m(iterator);
+    if (m.Is(broker()->isolate()->factory()->undefined_value())) {
+      ReplaceWithValue(node, undefined_value);
+      return Replace(undefined_value);
+    }
+  } else if (Reduction r = ReduceIterationLockAcquireToNothing(node);
+             r.Changed()) {
+    return r;
+  }
   FieldAccess access;
   switch (iterator->opcode()) {
     case IrOpcode::kJSCreateArrayIterator:
@@ -213,8 +280,11 @@ Reduction JSIntrinsicLowering::ReduceIterationLockUpdate(Node* node,
   Node* next = graph()->NewNode(
       delta > 0 ? simplified()->NumberAdd() : simplified()->NumberSubtract(),
       count, jsgraph()->OneConstant());
-  Node* const undefined = jsgraph()->UndefinedConstant();
-  ReplaceWithValue(node, undefined, node);
+  // The Lock Record is the iterator itself for acquire; release returns
+  // undefined.
+  Node* const result =
+      delta > 0 ? iterator : jsgraph()->UndefinedConstant();
+  ReplaceWithValue(node, result, node);
   NodeProperties::RemoveType(node);
   return Change(node, simplified()->StoreField(access), iterator, next, effect,
                 control);

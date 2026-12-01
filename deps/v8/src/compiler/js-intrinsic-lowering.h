@@ -46,6 +46,7 @@ class V8_EXPORT_PRIVATE JSIntrinsicLowering final
   Reduction ReduceCreateJSGeneratorObject(Node* node);
   Reduction ReduceGeneratorClose(Node* node);
   Reduction ReduceIterationLockUpdate(Node* node, int delta);
+  Reduction ReduceIterationLockAcquireToNothing(Node* node);
   Reduction ReduceAsyncFunctionAwait(Node* node);
   Reduction ReduceAsyncFunctionEnter(Node* node);
   Reduction ReduceAsyncFunctionReject(Node* node);

@@ -381,6 +381,7 @@ class RootVisitor;
   V(PropertyCell, no_undetectable_objects_protector,                           \
     NoUndetectableObjectsProtector)                                            \
   V(PropertyCell, is_concat_spreadable_protector, IsConcatSpreadableProtector) \
+  V(PropertyCell, no_transfer_hook_protector, NoTransferHookProtector)       \
   V(PropertyCell, array_species_protector, ArraySpeciesProtector)              \
   V(PropertyCell, typed_array_species_protector, TypedArraySpeciesProtector)   \
   V(PropertyCell, no_date_time_configuration_change_protector,                 \

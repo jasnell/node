@@ -858,7 +858,7 @@ transitioning javascript builtin IteratorPrototypeReduce(
 
     // 5. Set iterated to ? GetIteratorDirect(O).
     const iterated = GetIteratorDirect(o);
-    IterationLockAcquire(o);
+    const iterationLock = IterationLockAcquire(o);
     try {
 
     const fastIteratorResultMap = GetIteratorResultMap();
@@ -892,7 +892,7 @@ transitioning javascript builtin IteratorPrototypeReduce(
             otherwise Done;
       } label Done {
         //  b. If next is false, return accumulator.
-        IterationLockRelease(o);
+        IterationLockRelease(iterationLock);
         return accumulator;
       }
 
@@ -919,7 +919,7 @@ transitioning javascript builtin IteratorPrototypeReduce(
     }
     } catch (e, message) {
       // Runs after any IteratorClose above, so return() sees the lock held.
-      IterationLockRelease(o);
+      IterationLockRelease(iterationLock);
       ReThrowWithMessage(context, e, message);
     }
   } label CloseIteratorAndThrow(iteratorObject: JSReceiver, reducer: JSAny)
@@ -945,7 +945,7 @@ transitioning javascript builtin IteratorPrototypeToArray(
 
   // 3. Let iterated be ? GetIteratorDirect(O).
   const iterated = GetIteratorDirect(o);
-  IterationLockAcquire(o);
+  const iterationLock = IterationLockAcquire(o);
   // 4. Let items be a new empty List.
   let items = growable_fixed_array::NewGrowableFixedArray();
 
@@ -962,7 +962,7 @@ transitioning javascript builtin IteratorPrototypeToArray(
     } label Done {
       //  b. If next is false, return CreateArrayFromList(items).
       const result = items.ToJSArray();
-      IterationLockRelease(o);
+      IterationLockRelease(iterationLock);
       return result;
     }
 
@@ -973,7 +973,7 @@ transitioning javascript builtin IteratorPrototypeToArray(
     items.Push(value);
   }
   } catch (e, message) {
-    IterationLockRelease(o);
+    IterationLockRelease(iterationLock);
     ReThrowWithMessage(context, e, message);
   }
   unreachable;
@@ -1003,7 +1003,7 @@ transitioning javascript builtin IteratorPrototypeForEach(
 
     // 5. Set iterated to ? GetIteratorDirect(O).
     const iterated = GetIteratorDirect(o);
-    IterationLockAcquire(o);
+    const iterationLock = IterationLockAcquire(o);
     try {
 
     // 6. Let counter be 0.
@@ -1020,7 +1020,7 @@ transitioning javascript builtin IteratorPrototypeForEach(
             otherwise Done;
       } label Done {
         //  b. If next is false, return undefined.
-        IterationLockRelease(o);
+        IterationLockRelease(iterationLock);
         return Undefined;
       }
 
@@ -1042,7 +1042,7 @@ transitioning javascript builtin IteratorPrototypeForEach(
     }
     } catch (e, message) {
       // Runs after any IteratorClose above, so return() sees the lock held.
-      IterationLockRelease(o);
+      IterationLockRelease(iterationLock);
       ReThrowWithMessage(context, e, message);
     }
   } label CloseIteratorAndThrow(iteratorObject: JSReceiver) deferred {
@@ -1078,7 +1078,7 @@ transitioning javascript builtin IteratorPrototypeSome(
 
     // 5. Set iterated to ? GetIteratorDirect(O).
     const iterated = GetIteratorDirect(o);
-    IterationLockAcquire(o);
+    const iterationLock = IterationLockAcquire(o);
     try {
 
     // 6. Let counter be 0.
@@ -1095,7 +1095,7 @@ transitioning javascript builtin IteratorPrototypeSome(
             otherwise Done;
       } label Done {
         //  b. If next is false, return false.
-        IterationLockRelease(o);
+        IterationLockRelease(iterationLock);
         return False;
       }
 
@@ -1117,7 +1117,7 @@ transitioning javascript builtin IteratorPrototypeSome(
       //  NormalCompletion(true)).
       if (ToBoolean(result) == true) {
         IteratorClose(iterated);
-        IterationLockRelease(o);
+        IterationLockRelease(iterationLock);
         return True;
       }
 
@@ -1126,7 +1126,7 @@ transitioning javascript builtin IteratorPrototypeSome(
     }
     } catch (e, message) {
       // Runs after any IteratorClose above, so return() sees the lock held.
-      IterationLockRelease(o);
+      IterationLockRelease(iterationLock);
       ReThrowWithMessage(context, e, message);
     }
   } label CloseIteratorAndThrow(iteratorObject: JSReceiver) deferred {
@@ -1162,7 +1162,7 @@ transitioning javascript builtin IteratorPrototypeEvery(
 
     // 5. Set iterated to ? GetIteratorDirect(O).
     const iterated = GetIteratorDirect(o);
-    IterationLockAcquire(o);
+    const iterationLock = IterationLockAcquire(o);
     try {
 
     // 6. Let counter be 0.
@@ -1179,7 +1179,7 @@ transitioning javascript builtin IteratorPrototypeEvery(
             otherwise Done;
       } label Done {
         //  b. If next is false, return true.
-        IterationLockRelease(o);
+        IterationLockRelease(iterationLock);
         return True;
       }
 
@@ -1201,7 +1201,7 @@ transitioning javascript builtin IteratorPrototypeEvery(
       //  NormalCompletion(false)).
       if (ToBoolean(result) == false) {
         IteratorClose(iterated);
-        IterationLockRelease(o);
+        IterationLockRelease(iterationLock);
         return False;
       }
 
@@ -1210,7 +1210,7 @@ transitioning javascript builtin IteratorPrototypeEvery(
     }
     } catch (e, message) {
       // Runs after any IteratorClose above, so return() sees the lock held.
-      IterationLockRelease(o);
+      IterationLockRelease(iterationLock);
       ReThrowWithMessage(context, e, message);
     }
   } label CloseIteratorAndThrow(iteratorObject: JSReceiver) deferred {
@@ -1245,7 +1245,7 @@ transitioning javascript builtin IteratorPrototypeFind(
 
     // 5. Set iterated to ? GetIteratorDirect(O).
     const iterated = GetIteratorDirect(o);
-    IterationLockAcquire(o);
+    const iterationLock = IterationLockAcquire(o);
     try {
 
     // 6. Let counter be 0.
@@ -1262,7 +1262,7 @@ transitioning javascript builtin IteratorPrototypeFind(
             otherwise Done;
       } label Done {
         //  b. If next is false, return undefined.
-        IterationLockRelease(o);
+        IterationLockRelease(iterationLock);
         return Undefined;
       }
 
@@ -1284,7 +1284,7 @@ transitioning javascript builtin IteratorPrototypeFind(
       //  NormalCompletion(value)).
       if (ToBoolean(result) == true) {
         IteratorClose(iterated);
-        IterationLockRelease(o);
+        IterationLockRelease(iterationLock);
         return value;
       }
 
@@ -1293,7 +1293,7 @@ transitioning javascript builtin IteratorPrototypeFind(
     }
     } catch (e, message) {
       // Runs after any IteratorClose above, so return() sees the lock held.
-      IterationLockRelease(o);
+      IterationLockRelease(iterationLock);
       ReThrowWithMessage(context, e, message);
     }
   } label CloseIteratorAndThrow(iteratorObject: JSReceiver) deferred {

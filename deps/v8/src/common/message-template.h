@@ -126,6 +126,8 @@ namespace internal {
   T(IteratorTransferActive, "Cannot transfer an active iterator")              \
   T(IteratorTransferLocked, "Cannot transfer a locked iterator")               \
   T(IteratorTransferUnsupported, "Iterator does not support transfer")         \
+  T(IteratorTransferHookResult,                                                \
+    "Symbol.iteratorTransfer must return a new iterator object")              \
   T(IllegalInvocation, "Illegal invocation")                                   \
   T(ImmutablePrototypeSet,                                                     \
     "Immutable prototype object '%' cannot have their prototype set")          \

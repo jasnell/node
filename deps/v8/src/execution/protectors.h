@@ -25,6 +25,8 @@ class Protectors : public AllStatic {
   V(ArraySpeciesLookupChain, ArraySpeciesProtector, array_species_protector)  \
   V(IsConcatSpreadableLookupChain, IsConcatSpreadableProtector,               \
     is_concat_spreadable_protector)                                           \
+  /* Iterator-transfer prototype: no object has a Symbol.iteratorTransfer property. */ \
+  V(NoTransferHook, NoTransferHookProtector, no_transfer_hook_protector)      \
   V(NoDateTimeConfigurationChange, NoDateTimeConfigurationChangeProtector,    \
     no_date_time_configuration_change_protector)                              \
   V(NoElements, NoElementsProtector, no_elements_protector)                   \

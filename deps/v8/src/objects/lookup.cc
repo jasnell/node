@@ -336,6 +336,9 @@ void LookupIterator::InternalUpdateProtector(
       if (!Protectors::IsTypedArraySpeciesLookupChainIntact(isolate)) return;
       Protectors::InvalidateTypedArraySpeciesLookupChain(isolate);
     }
+  } else if (*name == roots.iterator_transfer_symbol()) {
+    if (!Protectors::IsNoTransferHookIntact(isolate)) return;
+    Protectors::InvalidateNoTransferHook(isolate);
   } else if (*name == roots.is_concat_spreadable_symbol()) {
     if (!Protectors::IsIsConcatSpreadableLookupChainIntact(isolate)) return;
     Protectors::InvalidateIsConcatSpreadableLookupChain(isolate);

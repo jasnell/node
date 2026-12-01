@@ -182,7 +182,8 @@ void IteratorBuiltinsAssembler::Iterate(
 
   IteratorRecord iterator_record = GetIterator(context, iterable, iterable_fn);
   // Iterator transfer prototype: hold the iteration lock while consuming.
-  CallBuiltin(Builtin::kIterationLockAcquire, context, iterator_record.object);
+  const TNode<Object> lock_record =
+      CallBuiltin(Builtin::kIterationLockAcquire, context, iterator_record.object);
 
   Label if_exception(this, Label::kDeferred);
   TVARIABLE(Object, var_exception);
@@ -231,8 +232,7 @@ void IteratorBuiltinsAssembler::Iterate(
     SetPendingMessage(TheHoleConstant());
     IteratorCloseOnException(context, iterator_record.object);
     // Release after return() has run.
-    CallBuiltin(Builtin::kIterationLockRelease, context,
-                iterator_record.object);
+    CallBuiltin(Builtin::kIterationLockRelease, context, lock_record);
     CallRuntime(Runtime::kReThrowWithMessage, context, var_exception.value(),
                 message);
     Unreachable();
@@ -242,15 +242,14 @@ void IteratorBuiltinsAssembler::Iterate(
     BIND(&if_release_exception);
     TNode<HeapObject> message = GetPendingMessage();
     SetPendingMessage(TheHoleConstant());
-    CallBuiltin(Builtin::kIterationLockRelease, context,
-                iterator_record.object);
+    CallBuiltin(Builtin::kIterationLockRelease, context, lock_record);
     CallRuntime(Runtime::kReThrowWithMessage, context,
                 var_release_exception.value(), message);
     Unreachable();
   }
 
   BIND(&done);
-  CallBuiltin(Builtin::kIterationLockRelease, context, iterator_record.object);
+  CallBuiltin(Builtin::kIterationLockRelease, context, lock_record);
 }
 
 TNode<JSArray> IteratorBuiltinsAssembler::IterableToList(
@@ -699,10 +698,12 @@ class IterationLockAssembler : public CodeStubAssembler {
   explicit IterationLockAssembler(compiler::CodeAssemblerState* state)
       : CodeStubAssembler(state) {}
 
+  // Acquire returns the Lock Record (the locked object, or undefined if
+  // nothing was locked); release takes that record.
   void Generate(TNode<Object> iterator, TNode<Context> context, int delta,
                 Runtime::FunctionId runtime) {
     Label slow(this), done(this), array_iterator(this), generator(this),
-        two_field(this), helper(this);
+        two_field(this), helper(this), other(this);
     GotoIf(TaggedIsSmi(iterator), &done);
     TNode<HeapObject> object = CAST(iterator);
     TNode<Uint16T> type = LoadInstanceType(object);
@@ -717,10 +718,7 @@ class IterationLockAssembler : public CodeStubAssembler {
     GotoIf(IsInRange(type, FIRST_JS_ITERATOR_HELPER_TYPE,
                      LAST_JS_ITERATOR_HELPER_TYPE),
            &helper);
-    // Async-from-sync wrappers lock their sync iterator; the runtime unwraps.
-    GotoIf(InstanceTypeEqual(type, JS_ASYNC_FROM_SYNC_ITERATOR_TYPE), &slow);
-    // Nothing else can be transferred, so its lock is a no-op.
-    Goto(&done);
+    Branch(IsJSReceiverInstanceType(type), &other, &done);
 
     BIND(&array_iterator);
     Update(object, offsetof(JSArrayIterator, iteration_lock_count_), delta,
@@ -736,6 +734,21 @@ class IterationLockAssembler : public CodeStubAssembler {
     BIND(&helper);
     Update(object, offsetof(JSIteratorHelper, iteration_lock_count_), delta,
            &slow);
+
+    // Everything else (user-defined iterators, Iterator.from wrappers, and
+    // async-from-sync wrappers, which lock their sync iterator) keeps its
+    // count in a private-symbol property, maintained by the runtime. Until
+    // some object gets a Symbol.iteratorTransfer property, no ordinary object can
+    // have a hook, so acquire locks nothing.
+    BIND(&other);
+    if (delta > 0) {
+      GotoIf(InstanceTypeEqual(type, JS_PROXY_TYPE), &slow);
+      GotoIf(InstanceTypeEqual(type, JS_ASYNC_FROM_SYNC_ITERATOR_TYPE), &slow);
+      GotoIf(IsNoTransferHookProtectorCellInvalid(), &slow);
+      Goto(&done);
+    } else {
+      Goto(&slow);
+    }
 
     BIND(&done);
     Return(UndefinedConstant());
@@ -754,7 +767,11 @@ class IterationLockAssembler : public CodeStubAssembler {
     if (delta < 0) GotoIf(SmiEqual(count, SmiConstant(0)), slow);
     StoreObjectFieldNoWriteBarrier(object, offset,
                                    SmiAdd(count, SmiConstant(delta)));
-    Return(UndefinedConstant());
+    if (delta > 0) {
+      Return(object);
+    } else {
+      Return(UndefinedConstant());
+    }
   }
 };
 

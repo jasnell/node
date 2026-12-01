@@ -3,6 +3,8 @@
 // found in the LICENSE file.
 
 #include "src/builtins/builtins-utils-inl.h"
+#include "src/execution/execution.h"
+#include "src/execution/protectors-inl.h"
 #include "src/heap/factory.h"
 #include "src/heap/heap-inl.h"
 #include "src/objects/bytecode-array-inl.h"
@@ -13,6 +15,8 @@
 #include "src/objects/js-iterator-helpers-inl.h"
 #include "src/objects/js-objects-inl.h"
 #include "src/objects/lookup.h"
+#include "src/objects/property-descriptor.h"
+#include "src/objects/js-proxy-inl.h"
 
 namespace v8 {
 namespace internal {
@@ -148,51 +152,122 @@ Tagged<Object> IterationLockTarget(Tagged<Object> iterator) {
   return iterator;
 }
 
-// Every transferable iterator has a real [[IterationLockCount]] field. Other
-// objects can't be transferred, so their lock is unobservable and is a no-op.
+// Built-in transferable iterators have a real [[IterationLockCount]] field.
 int IterationLockOffset(Tagged<Object> object) {
   if (!IsHeapObject(object)) return -1;
   return IterationLockCountOffset(
       Cast<HeapObject>(object)->map()->instance_type());
 }
 
-int GetIterationLockCount(Tagged<JSObject> object) {
-  int offset = IterationLockOffset(object);
-  return offset < 0 ? 0 : GetIterationLockCountAt(object, offset);
+// Every other iterator (user-defined ones, and built-ins without a field such
+// as Iterator.from wrappers) keeps its count in a private-symbol property, so
+// that transfer() can still refuse while a consumer holds the lock before it
+// calls the iterator's Symbol.iteratorTransfer hook.
+int GetSideLockCount(Isolate* isolate, DirectHandle<JSReceiver> object) {
+  LookupIterator it(isolate, object,
+                    isolate->factory()->iteration_lock_count_symbol(), object,
+                    LookupIterator::OWN_SKIP_INTERCEPTOR);
+  DirectHandle<Object> value = Object::GetProperty(&it).ToHandleChecked();
+  return IsSmi(*value) ? Smi::ToInt(*value) : 0;
+}
+
+void SetSideLockCount(Isolate* isolate, DirectHandle<JSReceiver> object,
+                      int count) {
+  if (IsJSProxy(*object)) {
+    // Private symbols on proxies live in the proxy itself and never reach the
+    // handler's traps.
+    PropertyDescriptor desc;
+    desc.set_value(direct_handle(Smi::FromInt(count), isolate));
+    desc.set_writable(true);
+    desc.set_enumerable(false);
+    desc.set_configurable(true);
+    CHECK(JSProxy::SetPrivateSymbol(
+              isolate, Cast<JSProxy>(object),
+              isolate->factory()->iteration_lock_count_symbol(), &desc,
+              Just(kThrowOnError))
+              .FromJust());
+    return;
+  }
+  LookupIterator it(isolate, object,
+                    isolate->factory()->iteration_lock_count_symbol(), object,
+                    LookupIterator::OWN_SKIP_INTERCEPTOR);
+  CHECK(Object::SetProperty(&it, direct_handle(Smi::FromInt(count), isolate),
+                            StoreOrigin::kNamed, Just(kThrowOnError))
+            .FromJust());
+}
+
+int GetIterationLockCount(Isolate* isolate, DirectHandle<JSReceiver> object) {
+  int offset = IterationLockOffset(*object);
+  if (offset >= 0) return GetIterationLockCountAt(*object, offset);
+  return GetSideLockCount(isolate, object);
+}
+
+// Whether {object} might have a Symbol.iteratorTransfer hook, decided without running
+// user code: any own or inherited property counts, and so does reaching a
+// proxy, interceptor or access check along the prototype chain.
+bool MayHaveTransferHook(Isolate* isolate, DirectHandle<JSReceiver> object) {
+  if (Protectors::IsNoTransferHookIntact(isolate) && !IsJSProxy(*object)) {
+    return false;
+  }
+  // Iterator.from wrappers forward transfer() to the wrapped iterator's hook.
+  if (IsJSValidIteratorWrapper(*object)) {
+    DirectHandle<JSReceiver> underlying(
+        Cast<JSValidIteratorWrapper>(*object)->underlying_object(), isolate);
+    return MayHaveTransferHook(isolate, underlying);
+  }
+  LookupIterator it(isolate, object, isolate->factory()->iterator_transfer_symbol(),
+                    object);
+  return it.state() != LookupIterator::NOT_FOUND;
+}
+
+void ChangeCount(Isolate* isolate, Tagged<Object> target, int delta) {
+  int offset = IterationLockOffset(target);
+  if (offset >= 0) {
+    DisallowGarbageCollection no_gc;
+    Tagged<HeapObject> object = Cast<HeapObject>(target);
+    int count = GetIterationLockCountAt(object, offset);
+    // Invariant: every release is paired with an earlier acquire.
+    if (delta < 0) CHECK_GT(count, 0);
+    // Saturate: once at the maximum, the count never changes again.
+    if (count < kMaxIterationLockCount) {
+      SetIterationLockCountAt(object, offset, count + delta);
+    }
+    return;
+  }
+  HandleScope scope(isolate);
+  DirectHandle<JSReceiver> object(Cast<JSReceiver>(target), isolate);
+  int count = GetSideLockCount(isolate, object);
+  if (delta < 0) CHECK_GT(count, 0);
+  if (count < kMaxIterationLockCount) {
+    SetSideLockCount(isolate, object, count + delta);
+  }
 }
 
 }  // namespace
 
+// Returns the Lock Record: the object whose count was incremented, or
+// undefined if nothing was locked (not an iterator that can be transferred,
+// such as a user-defined iterator without a Symbol.iteratorTransfer hook).
 RUNTIME_FUNCTION(Runtime_IterationLockAcquire) {
-  DisallowGarbageCollection no_gc;
+  HandleScope scope(isolate);
   DCHECK_EQ(1, args.length());
   Tagged<Object> target = IterationLockTarget(args[0]);
-  int offset = IterationLockOffset(target);
-  if (offset >= 0) {
-    Tagged<HeapObject> object = Cast<HeapObject>(target);
-    int count = GetIterationLockCountAt(object, offset);
-    // Saturate: once at the maximum, the count never changes again.
-    if (count < kMaxIterationLockCount) {
-      SetIterationLockCountAt(object, offset, count + 1);
-    }
+  if (!IsJSReceiver(target)) return ReadOnlyRoots(isolate).undefined_value();
+  DirectHandle<JSReceiver> object(Cast<JSReceiver>(target), isolate);
+  if (IterationLockOffset(*object) < 0 && !MayHaveTransferHook(isolate, object)) {
+    return ReadOnlyRoots(isolate).undefined_value();
   }
-  return ReadOnlyRoots(isolate).undefined_value();
+  ChangeCount(isolate, *object, 1);
+  return *object;
 }
 
+// Takes the Lock Record returned by the matching acquire.
 RUNTIME_FUNCTION(Runtime_IterationLockRelease) {
-  DisallowGarbageCollection no_gc;
+  HandleScope scope(isolate);
   DCHECK_EQ(1, args.length());
-  Tagged<Object> target = IterationLockTarget(args[0]);
-  int offset = IterationLockOffset(target);
-  if (offset >= 0) {
-    Tagged<HeapObject> object = Cast<HeapObject>(target);
-    int count = GetIterationLockCountAt(object, offset);
-    // Invariant: every release is paired with an earlier acquire.
-    CHECK_GT(count, 0);
-    if (count < kMaxIterationLockCount) {
-      SetIterationLockCountAt(object, offset, count - 1);
-    }
-  }
+  Tagged<Object> record = args[0];
+  if (IsUndefined(record)) return ReadOnlyRoots(isolate).undefined_value();
+  ChangeCount(isolate, record, -1);
   return ReadOnlyRoots(isolate).undefined_value();
 }
 
@@ -285,23 +360,84 @@ void CloseTransferredIterator(Isolate* isolate,
 }  // namespace
 
 // Iterator.prototype.transfer / %AsyncIteratorPrototype%.transfer
+namespace {
+
+// Calls iterator[Symbol.iteratorTransfer](). Throws "unsupported" if there is no hook,
+// and a TypeError unless the hook returns an object other than the receiver.
+MaybeDirectHandle<Object> CallTransferHook(Isolate* isolate,
+                                           DirectHandle<JSReceiver> iterator) {
+  DirectHandle<Object> hook;
+  ASSIGN_RETURN_ON_EXCEPTION(
+      isolate, hook,
+      Object::GetMethod(isolate, iterator,
+                        isolate->factory()->iterator_transfer_symbol()));
+  if (IsUndefined(*hook)) {
+    THROW_NEW_ERROR(
+        isolate, NewTypeError(MessageTemplate::kIteratorTransferUnsupported));
+  }
+  DirectHandle<Object> result;
+  ASSIGN_RETURN_ON_EXCEPTION(
+      isolate, result, Execution::Call(isolate, hook, iterator, {}));
+  if (!IsJSReceiver(*result) || *result == *iterator) {
+    THROW_NEW_ERROR(isolate,
+                    NewTypeError(MessageTemplate::kIteratorTransferHookResult));
+  }
+  return result;
+}
+
+// Iterator.from(obj) wraps an iterator that doesn't inherit from
+// Iterator.prototype. Transferring the wrapper transfers the wrapped iterator
+// through its hook and wraps the result.
+Tagged<Object> TransferValidIteratorWrapper(
+    Isolate* isolate, DirectHandle<JSValidIteratorWrapper> wrapper) {
+  DirectHandle<JSReceiver> underlying(wrapper->underlying_object(), isolate);
+  DirectHandle<Object> moved;
+  ASSIGN_RETURN_FAILURE_ON_EXCEPTION(isolate, moved,
+                                     CallTransferHook(isolate, underlying));
+  DirectHandle<Object> next;
+  ASSIGN_RETURN_FAILURE_ON_EXCEPTION(
+      isolate, next,
+      JSReceiver::GetProperty(isolate, Cast<JSReceiver>(moved),
+                              isolate->factory()->next_string()));
+  DirectHandle<Map> map(wrapper->map(), isolate);
+  DirectHandle<JSValidIteratorWrapper> copy =
+      Cast<JSValidIteratorWrapper>(isolate->factory()->NewJSObjectFromMap(map));
+  copy->set_underlying_object(Cast<JSReceiver>(*moved));
+  copy->set_underlying_next(Cast<JSAny>(*next));
+  return *copy;
+}
+
+}  // namespace
+
 BUILTIN(IteratorPrototypeTransfer) {
   HandleScope scope(isolate);
   DirectHandle<Object> receiver = args.receiver();
-  if (!IsJSObject(*receiver) ||
-      !IsTransferableIterator(Cast<JSObject>(*receiver))) {
+  if (!IsJSReceiver(*receiver)) {
     THROW_NEW_ERROR_RETURN_FAILURE(
         isolate, NewTypeError(MessageTemplate::kIteratorTransferUnsupported));
   }
-  DirectHandle<JSObject> original = Cast<JSObject>(receiver);
+  DirectHandle<JSReceiver> iterator = Cast<JSReceiver>(receiver);
+  if (GetIterationLockCount(isolate, iterator) > 0) {
+    THROW_NEW_ERROR_RETURN_FAILURE(
+        isolate, NewTypeError(MessageTemplate::kIteratorTransferLocked));
+  }
+  if (IsJSValidIteratorWrapper(*iterator)) {
+    return TransferValidIteratorWrapper(
+        isolate, Cast<JSValidIteratorWrapper>(iterator));
+  }
+  if (!IsJSObject(*iterator) ||
+      !IsTransferableIterator(Cast<JSObject>(*iterator))) {
+    // Not a built-in: delegate to the iterator's own Symbol.iteratorTransfer hook.
+    DirectHandle<Object> result;
+    ASSIGN_RETURN_FAILURE_ON_EXCEPTION(
+        isolate, result, CallTransferHook(isolate, iterator));
+    return *result;
+  }
+  DirectHandle<JSObject> original = Cast<JSObject>(iterator);
 
   if (IsActiveIterator(*original)) {
     THROW_NEW_ERROR_RETURN_FAILURE(
         isolate, NewTypeError(MessageTemplate::kIteratorTransferActive));
-  }
-  if (GetIterationLockCount(*original) > 0) {
-    THROW_NEW_ERROR_RETURN_FAILURE(
-        isolate, NewTypeError(MessageTemplate::kIteratorTransferLocked));
   }
 
   // Allocate the copy from the root of the original's transition tree: same

@@ -88,6 +88,9 @@ extern enum ArrayFromAsyncIterableResolveContextSlots extends intptr
       Slot<ArrayFromAsyncIterableResolveContext, JSAny>,
   kArrayFromAsyncIterableResolveThisArgSlot:
       Slot<ArrayFromAsyncIterableResolveContext, JSAny>,
+  // Iterator transfer prototype: the Lock Record from IterationLockAcquire.
+  kArrayFromAsyncIterableResolveLockSlot:
+      Slot<ArrayFromAsyncIterableResolveContext, JSAny>,
   kArrayFromAsyncIterableResolveLength
 }
 
@@ -103,6 +106,7 @@ macro CreateArrayFromAsyncIterableResolveContext(
     implicit context: Context)(resumeState: ArrayFromAsyncIterableResumeState,
     promise: JSPromise, promiseFun: JSReceiver, iterator: JSReceiver,
     next: JSAny, arr: JSReceiver, error: JSAny, mapfn: JSAny, thisArg: JSAny,
+    lock: JSAny,
     nativeContext: NativeContext): ArrayFromAsyncIterableResolveContext {
   const resolveContext = %RawDownCast<ArrayFromAsyncIterableResolveContext>(
       AllocateSyntheticFunctionContext(
@@ -178,6 +182,11 @@ macro CreateArrayFromAsyncIterableResolveContext(
       ArrayFromAsyncIterableResolveContextSlots::
           kArrayFromAsyncIterableResolveThisArgSlot,
       thisArg);
+  InitContextSlot(
+      resolveContext,
+      ArrayFromAsyncIterableResolveContextSlots::
+          kArrayFromAsyncIterableResolveLockSlot,
+      lock);
   return resolveContext;
 }
 
@@ -201,11 +210,11 @@ macro GetIteratorRecordFromArrayFromAsyncIterableResolveContext(
 // (outer promise resolved or rejected).
 macro ReleaseArrayFromAsyncIterationLock(
     context: ArrayFromAsyncIterableResolveContext): void {
-  const iterator = *ContextSlot(
+  const lock = *ContextSlot(
       context,
       ArrayFromAsyncIterableResolveContextSlots::
-          kArrayFromAsyncIterableResolveIteratorSlot);
-  IterationLockRelease(iterator);
+          kArrayFromAsyncIterableResolveLockSlot);
+  IterationLockRelease(lock);
 }
 
 transitioning macro CreateArrayFromIterableAsynchronously(
@@ -487,7 +496,8 @@ transitioning macro ArrayFromAsyncAsyncIteratorCloseOnException(
     // No await was scheduled, so the state machine will not resume for this
     // iterator: treat this as terminal and release the iteration lock here
     // (after the return() attempt).
-    IterationLockRelease(iterator.object);
+    ReleaseArrayFromAsyncIterationLock(
+        %RawDownCast<ArrayFromAsyncIterableResolveContext>(context));
   }
 
   // (5. If completion.[[Type]] is throw) return Completion(completion).
@@ -949,7 +959,7 @@ transitioning javascript builtin ArrayFromAsync(
     // Released by CreateArrayFromIterableAsynchronously when the operation
     // reaches a terminal state. For the sync-iterable case this locks the
     // JSAsyncFromSyncIterator wrapper (the runtime unwraps it).
-    IterationLockAcquire(iteratorRecord.object);
+    const iterationLock = IterationLockAcquire(iteratorRecord.object);
 
     let arr: JSReceiver;
     try {
@@ -969,7 +979,7 @@ transitioning javascript builtin ArrayFromAsync(
     } catch (e, message) {
       // The state machine has not started yet; release before the outer
       // catch rejects the promise.
-      IterationLockRelease(iteratorRecord.object);
+      IterationLockRelease(iterationLock);
       ReThrowWithMessage(context, e, message);
     }
 
@@ -981,7 +991,8 @@ transitioning javascript builtin ArrayFromAsync(
 
     const iterableResolveContext = CreateArrayFromAsyncIterableResolveContext(
         iterableResumeState, promise, promiseFun, iteratorRecord.object,
-        iteratorRecord.next, arr, Undefined, mapfn, thisArg, context);
+        iteratorRecord.next, arr, Undefined, mapfn, thisArg, iterationLock,
+        context);
 
     CreateArrayFromIterableAsynchronously(iterableResolveContext);
     return promise;

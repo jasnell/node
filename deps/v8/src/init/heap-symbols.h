@@ -902,6 +902,7 @@
 
 #define NOT_IMPORTANT_PRIVATE_SYMBOL_LIST_GENERATOR(V, _) \
   V(_, array_buffer_wasm_memory_symbol)                   \
+  V(_, iteration_lock_count_symbol)                       \
   V(_, call_site_info_symbol)                             \
   V(_, class_fields_symbol)                               \
   V(_, class_positions_symbol)                            \
@@ -974,7 +975,8 @@
   V(_, split_symbol, Symbol.split)
 
 #define PUBLIC_SYMBOL_FOR_PROTECTOR_LIST_GENERATOR(V, _) \
-  V(_, to_primitive_symbol, Symbol.toPrimitive)
+  V(_, to_primitive_symbol, Symbol.toPrimitive)          \
+  V(_, iterator_transfer_symbol, Symbol.iteratorTransfer)
 
 #define WELL_KNOWN_SYMBOL_FOR_PROTECTOR_LIST_GENERATOR(V, _) \
   V(_, is_concat_spreadable_symbol, Symbol.isConcatSpreadable)

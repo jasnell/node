@@ -2866,6 +2866,9 @@ void Genesis::InitializeGlobal(DirectHandle<JSGlobalObject> global_object,
     InstallConstant(isolate_, symbol_fun, "iterator",
                     factory->iterator_symbol());
     InstallConstant(isolate_, symbol_fun, "match", factory->match_symbol());
+    // Iterator-transfer prototype: hook for user-defined iterators.
+    InstallConstant(isolate_, symbol_fun, "iteratorTransfer",
+                    factory->iterator_transfer_symbol());
     InstallConstant(isolate_, symbol_fun, "matchAll",
                     factory->match_all_symbol());
     InstallConstant(isolate_, symbol_fun, "replace", factory->replace_symbol());

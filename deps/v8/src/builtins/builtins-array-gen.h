@@ -141,6 +141,7 @@ class ArrayBuiltins {
     kArrayFromAsyncIterableResolveErrorSlot,
     kArrayFromAsyncIterableResolveMapfnSlot,
     kArrayFromAsyncIterableResolveThisArgSlot,
+    kArrayFromAsyncIterableResolveLockSlot,
     kArrayFromAsyncIterableResolveLength
   };
 

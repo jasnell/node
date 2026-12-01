@@ -56,7 +56,7 @@ transitioning javascript builtin ObjectFromEntries(
     const result: JSObject = NewJSObject();
     const fastIteratorResultMap: Map = GetIteratorResultMap();
     let i: iterator::IteratorRecord = iterator::GetIterator(iterable);
-    IterationLockAcquire(i.object);
+    const iterationLock = IterationLockAcquire(i.object);
     try {
       dcheck(!IsNullOrUndefined(i.object));
       while (true) {
@@ -72,10 +72,10 @@ transitioning javascript builtin ObjectFromEntries(
     } catch (e, message) deferred {
       iterator::IteratorCloseOnException(i.object);
       // Release after close so return() runs while still locked.
-      IterationLockRelease(i.object);
+      IterationLockRelease(iterationLock);
       ReThrowWithMessage(context, e, message);
     } label Done {
-      IterationLockRelease(i.object);
+      IterationLockRelease(iterationLock);
       return result;
     }
   } label Throw deferred {

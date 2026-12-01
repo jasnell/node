@@ -17,6 +17,8 @@
   V(ArraySpeciesProtector, array_species_protector, ArraySpeciesProtector)    \
   V(IsConcatSpreadableProtector, is_concat_spreadable_protector,              \
     IsConcatSpreadableProtector)                                              \
+  V(NoTransferHookProtector, no_transfer_hook_protector,                      \
+    NoTransferHookProtector)                                                  \
   V(MapIteratorProtector, map_iterator_protector, MapIteratorProtector)       \
   V(NoElementsProtector, no_elements_protector, NoElementsProtector)          \
   V(MegaDOMProtector, mega_dom_protector, MegaDOMProtector)                   \

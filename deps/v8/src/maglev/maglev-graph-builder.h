@@ -430,6 +430,7 @@ class MaglevGraphBuilder {
 #define DECLARE_VISITOR(name, ...) \
   ReduceResult VisitIntrinsic##name(interpreter::RegisterList args);
   INTRINSICS_LIST(DECLARE_VISITOR)
+  bool CanSkipIterationLock(ValueNode* iterator);
   ReduceResult BuildIterationLockUpdate(interpreter::RegisterList args,
                                         int delta, Builtin fallback);
 #undef DECLARE_VISITOR

@@ -68,7 +68,7 @@ transitioning javascript builtin ArrayFrom(
     const iteratorRecord = iterator::GetIterator(items, usingIterator);
 
     const fastIteratorResultMap = GetIteratorResultMap();
-    IterationLockAcquire(iteratorRecord.object);
+    const iterationLock = IterationLockAcquire(iteratorRecord.object);
 
     // d. Let k be 0.
     let k: Number = 0;
@@ -99,7 +99,7 @@ transitioning javascript builtin ArrayFrom(
       label NextIsFalse {
         // 1. Perform ? Set(A, "length", k, true).
         array::SetPropertyLength(a, k);
-        IterationLockRelease(iteratorRecord.object);
+        IterationLockRelease(iterationLock);
         // 2. Return A.
         return a;
       }
@@ -139,7 +139,7 @@ transitioning javascript builtin ArrayFrom(
     }
     } catch (e, message) {
       // Runs after any IteratorClose above, so return() sees the lock held.
-      IterationLockRelease(iteratorRecord.object);
+      IterationLockRelease(iterationLock);
       ReThrowWithMessage(context, e, message);
     }
     unreachable;

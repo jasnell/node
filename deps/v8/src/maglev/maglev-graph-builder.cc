@@ -12382,11 +12382,64 @@ int InlinedIterationLockOffset(ValueNode* node) {
 }
 }  // namespace
 
+bool MaglevGraphBuilder::CanSkipIterationLock(ValueNode* iterator) {
+  NodeInfo* info = known_node_aspects().TryGetInfoFor(iterator);
+  if (!info || !info->possible_maps_are_known()) return false;
+  if (info->possible_maps().is_empty()) return false;
+  for (compiler::MapRef map : info->possible_maps()) {
+    InstanceType type = map.instance_type();
+    if (!InstanceTypeChecker::IsJSObject(type) ||
+        IterationLockCountOffset(type) >= 0 ||
+        type == JS_ASYNC_FROM_SYNC_ITERATOR_TYPE) {
+      return false;
+    }
+  }
+  Factory* factory = broker()->isolate()->factory();
+  if (broker()->dependencies()->DependOnProtector(
+          MakeRef(broker(), factory->no_transfer_hook_protector()))) {
+    return true;
+  }
+  // Some object has a hook. Still skip if Symbol.iteratorTransfer is definitely not
+  // found on these maps (and their stable prototype chains).
+  ZoneVector<compiler::PropertyAccessInfo> access_infos(zone());
+  compiler::AccessInfoFactory access_info_factory(broker(), zone());
+  compiler::NameRef transfer = MakeRef(broker(), factory->iterator_transfer_symbol());
+  for (compiler::MapRef map : info->possible_maps()) {
+    // Wrappers forward transfer() to the wrapped iterator's hook.
+    if (map.instance_type() == JS_VALID_ITERATOR_WRAPPER_TYPE) return false;
+    access_infos.push_back(broker()->GetPropertyAccessInfo(
+        map, transfer, compiler::AccessMode::kLoad));
+  }
+  compiler::PropertyAccessInfo access_info =
+      access_info_factory.FinalizePropertyAccessInfosAsOne(
+          access_infos, compiler::AccessMode::kLoad);
+  if (access_info.IsInvalid() || !access_info.IsNotFound() ||
+      access_info.HasDictionaryHolder()) {
+    return false;
+  }
+  broker()->dependencies()->DependOnStablePrototypeChains(
+      access_info.lookup_start_object_maps(), kStartAtPrototype);
+  return true;
+}
+
 ReduceResult MaglevGraphBuilder::BuildIterationLockUpdate(
     interpreter::RegisterList args, int delta, Builtin fallback) {
   DCHECK_EQ(args.register_count(), 1);
   ValueNode* iterator;
   GET_VALUE_OR_ABORT(iterator, GetTaggedValue(args[0]));
+  if (delta < 0) {
+    // Releasing the undefined Lock Record (nothing was locked) is a no-op.
+    if (RootConstant* c = iterator->TryCast<RootConstant>();
+        c && c->index() == RootIndex::kUndefinedValue) {
+      SetAccumulator(iterator);
+      return ReduceResult::Done();
+    }
+  } else if (CanSkipIterationLock(iterator)) {
+    // While no object has a Symbol.iteratorTransfer property, acquire on an ordinary
+    // object locks nothing; it folds to the undefined Lock Record.
+    SetAccumulator(GetRootConstant(RootIndex::kUndefinedValue));
+    return ReduceResult::Done();
+  }
   int offset = InlinedIterationLockOffset(iterator);
   if (offset >= 0) {
     ValueNode* count;
@@ -12415,7 +12468,9 @@ ReduceResult MaglevGraphBuilder::BuildIterationLockUpdate(
     RETURN_IF_ABORT(reducer_.RecordType(next, NodeType::kSmi));
     RETURN_IF_ABORT(BuildStoreTaggedFieldNoWriteBarrier(
         iterator, next, offset, StoreTaggedMode::kDefault));
-    SetAccumulator(GetRootConstant(RootIndex::kUndefinedValue));
+    // The Lock Record is the iterator itself for acquire.
+    SetAccumulator(delta > 0 ? iterator
+                             : GetRootConstant(RootIndex::kUndefinedValue));
     return ReduceResult::Done();
   }
   if (fallback == Builtin::kIterationLockAcquire) {

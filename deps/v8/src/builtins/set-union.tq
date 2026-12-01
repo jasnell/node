@@ -71,7 +71,7 @@ transitioning javascript builtin SetPrototypeUnion(
     // 4. Let keysIter be ? GetKeysIterator(otherRec).
     let keysIter =
         GetKeysIterator(otherRec.object, UnsafeCast<Callable>(otherRec.keys));
-    IterationLockAcquire(keysIter.object);
+    const iterationLock = IterationLockAcquire(keysIter.object);
 
     table.ReloadTable();
     // 5. Let resultSetData be a copy of O.[[SetData]].
@@ -100,10 +100,10 @@ transitioning javascript builtin SetPrototypeUnion(
     }
     } catch (e, message) {
       // Runs after any IteratorClose above, so return() sees the lock held.
-      IterationLockRelease(keysIter.object);
+      IterationLockRelease(iterationLock);
       ReThrowWithMessage(context, e, message);
     } label KeysDone {
-      IterationLockRelease(keysIter.object);
+      IterationLockRelease(iterationLock);
       goto Done(resultSetData);
     }
   } label Done(resultSetData: OrderedHashSet) {

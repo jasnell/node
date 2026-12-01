@@ -278,7 +278,8 @@ void BaseCollectionsAssembler::AddConstructorEntriesFromIterable(
   CSA_DCHECK(this, Word32BinaryNot(IsUndefined(iterator.object)));
 
   // Iterator transfer prototype: hold the iteration lock while consuming.
-  CallBuiltin(Builtin::kIterationLockAcquire, context, iterator.object);
+  const TNode<Object> lock_record =
+      CallBuiltin(Builtin::kIterationLockAcquire, context, iterator.object);
 
   // The caller's {if_exception} is shared with the fast JSArray path (whose
   // materialized array iterator is never locked), so the locked slow path
@@ -317,7 +318,7 @@ void BaseCollectionsAssembler::AddConstructorEntriesFromIterable(
     SetPendingMessage(TheHoleConstant());
     IteratorCloseOnException(context, iterator.object);
     // Release after return() has run.
-    CallBuiltin(Builtin::kIterationLockRelease, context, iterator.object);
+    CallBuiltin(Builtin::kIterationLockRelease, context, lock_record);
     CallRuntime(Runtime::kReThrowWithMessage, context, var_exception->value(),
                 message);
     Unreachable();
@@ -327,7 +328,7 @@ void BaseCollectionsAssembler::AddConstructorEntriesFromIterable(
     BIND(&if_step_exception);
     TNode<HeapObject> message = GetPendingMessage();
     SetPendingMessage(TheHoleConstant());
-    CallBuiltin(Builtin::kIterationLockRelease, context, iterator.object);
+    CallBuiltin(Builtin::kIterationLockRelease, context, lock_record);
     CallRuntime(Runtime::kReThrowWithMessage, context,
                 var_step_exception.value(), message);
     Unreachable();
@@ -335,7 +336,7 @@ void BaseCollectionsAssembler::AddConstructorEntriesFromIterable(
 
   // Reached only when IteratorStep reports done.
   BIND(&exit);
-  CallBuiltin(Builtin::kIterationLockRelease, context, iterator.object);
+  CallBuiltin(Builtin::kIterationLockRelease, context, lock_record);
 }
 
 RootIndex BaseCollectionsAssembler::GetAddFunctionNameIndex(Variant variant) {
