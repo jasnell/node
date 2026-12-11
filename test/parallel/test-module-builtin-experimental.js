@@ -9,6 +9,7 @@ const experimentalBuiltins = [
   ['bench/reporters', '--experimental-bench', true],
   ['dtls', '--experimental-dtls', common.hasDtls],
   ['formats/yaml', '--experimental-yaml', true],
+  ['logger', '--experimental-logger', true],
   ['quic', '--experimental-quic', common.hasQuic],
 ].filter(([, , available]) => available);
 
