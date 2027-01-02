@@ -14,6 +14,7 @@
 #include "util-inl.h"
 
 #include "nbytes.h"
+#include "ncrypto.h"
 
 #include <algorithm>
 #include <cmath>
@@ -573,6 +574,10 @@ Http2Session::Callbacks::Callbacks(bool kHasGetPaddingCallback) {
   nghttp2_session_callbacks_set_on_invalid_header_callback2(
     callbacks_, OnInvalidHeader);
   nghttp2_session_callbacks_set_error_callback2(callbacks_, OnNghttpError);
+  nghttp2_session_callbacks_set_rand_callback(
+      callbacks_, [](uint8_t* dest, size_t destlen) {
+        CHECK(ncrypto::CSPRNG(dest, destlen));
+      });
   nghttp2_session_callbacks_set_send_data_callback(
     callbacks_, OnSendData);
   nghttp2_session_callbacks_set_on_invalid_frame_recv_callback(
